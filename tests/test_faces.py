@@ -1,0 +1,125 @@
+import cv2
+import numpy as np
+import pytest
+
+import db
+import faces
+from conftest import augment
+
+
+# ---------- detection ----------
+
+def test_detects_single_face(astronaut_bgr):
+    gray = cv2.cvtColor(astronaut_bgr, cv2.COLOR_BGR2GRAY)
+    assert len(faces.detect_faces(gray)) == 1
+
+
+def test_detects_two_faces_side_by_side(astronaut_bgr):
+    gray = cv2.cvtColor(astronaut_bgr, cv2.COLOR_BGR2GRAY)
+    assert len(faces.detect_faces(np.hstack([gray, gray]))) == 2
+
+
+@pytest.mark.parametrize("value", [0, 255])
+def test_no_face_in_blank_frame(value):
+    assert len(faces.detect_faces(np.full((480, 640), value, np.uint8))) == 0
+
+
+def test_no_face_in_random_noise():
+    noise = np.random.default_rng(1).integers(0, 256, (480, 640), dtype=np.uint8)
+    assert len(faces.detect_faces(noise)) == 0
+
+
+def test_faces_smaller_than_min_size_are_ignored(astronaut_bgr):
+    # minSize=(80, 80): a face roughly 25 px wide must be skipped.
+    gray = cv2.cvtColor(cv2.resize(astronaut_bgr, (128, 128)), cv2.COLOR_BGR2GRAY)
+    assert len(faces.detect_faces(gray)) == 0
+
+
+# ---------- preprocessing ----------
+
+def test_crop_face_resizes_and_equalizes(astronaut_bgr):
+    gray = cv2.cvtColor(astronaut_bgr, cv2.COLOR_BGR2GRAY)
+    face = faces.crop_face(gray, (10, 10, 57, 91))
+    assert face.shape == faces.FACE_SIZE[::-1]
+    assert face.dtype == np.uint8
+    assert face.min() == 0 and face.max() == 255  # histogram stretched
+
+
+def test_save_sample_writes_numbered_jpg(astronaut_face):
+    faces.save_sample(7, astronaut_face, 3)
+    assert (db.FACES / "7" / "03.jpg").exists()
+
+
+# ---------- training ----------
+
+def test_train_with_no_data_returns_zero():
+    assert faces.train() == 0
+    assert faces.load_recognizer() is None
+
+
+def test_train_counts_samples_and_writes_model(astronaut_face):
+    for i in range(12):
+        faces.save_sample(1, augment(astronaut_face, i), i)
+    assert faces.train() == 12
+    assert db.MODEL.exists()
+    assert faces.load_recognizer() is not None
+
+
+def test_train_skips_unreadable_images(astronaut_face):
+    for i in range(10):
+        faces.save_sample(1, augment(astronaut_face, i), i)
+    (db.FACES / "1" / "99.jpg").write_bytes(b"not an image")
+    assert faces.train() == 10
+
+
+def test_train_deletes_stale_model_when_all_samples_gone(astronaut_face):
+    faces.save_sample(1, astronaut_face, 0)
+    faces.train()
+    assert db.MODEL.exists()
+    (db.FACES / "1" / "00.jpg").unlink()
+    assert faces.train() == 0
+    assert not db.MODEL.exists()
+
+
+@pytest.mark.xfail(strict=True, raises=ValueError,
+                   reason="Known bug: faces.train() calls int(folder.name) on every folder")
+def test_train_ignores_non_numeric_folder(astronaut_face):
+    """A stray folder (e.g. 'backup') inside data/faces should not break training."""
+    faces.save_sample(1, astronaut_face, 0)
+    (db.FACES / "backup").mkdir()
+    assert faces.train() == 1
+
+
+# ---------- identification ----------
+
+@pytest.fixture
+def two_person_model(astronaut_face, cameraman_face):
+    for i in range(25):
+        faces.save_sample(1, cv2.equalizeHist(augment(astronaut_face, i)), i)
+        faces.save_sample(2, cv2.equalizeHist(augment(cameraman_face, i)), i)
+    faces.train()
+    return faces.load_recognizer()
+
+
+def test_identifies_each_enrolled_person(two_person_model, astronaut_face, cameraman_face):
+    a = cv2.equalizeHist(augment(astronaut_face, 1000))
+    c = cv2.equalizeHist(augment(cameraman_face, 1000))
+    assert faces.identify(two_person_model, a)[0] == 1
+    assert faces.identify(two_person_model, c)[0] == 2
+
+
+def test_unknown_input_is_rejected(two_person_model):
+    cat = cv2.cvtColor(__import__("skimage").data.chelsea(), cv2.COLOR_RGB2GRAY)
+    stranger = faces.crop_face(cat, (100, 20, 200, 200))
+    label, distance = faces.identify(two_person_model, stranger)
+    assert label is None
+    assert distance > faces.MATCH_THRESHOLD
+
+
+def test_threshold_boundary(monkeypatch, two_person_model, astronaut_face):
+    face = cv2.equalizeHist(augment(astronaut_face, 1000))
+    _, distance = faces.identify(two_person_model, face)
+    monkeypatch.setattr(faces, "MATCH_THRESHOLD", distance)         # equal -> accepted
+    assert faces.identify(two_person_model, face)[0] == 1
+    monkeypatch.setattr(faces, "MATCH_THRESHOLD", distance - 0.01)  # just above -> rejected
+    assert faces.identify(two_person_model, face)[0] is None
