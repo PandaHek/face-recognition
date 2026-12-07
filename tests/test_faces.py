@@ -37,12 +37,25 @@ def test_faces_smaller_than_min_size_are_ignored(astronaut_bgr):
 
 # ---------- preprocessing ----------
 
-def test_crop_face_resizes_and_equalizes(astronaut_bgr):
+def test_crop_face_resizes_and_normalizes(astronaut_bgr):
     gray = cv2.cvtColor(astronaut_bgr, cv2.COLOR_BGR2GRAY)
     face = faces.crop_face(gray, (10, 10, 57, 91))
     assert face.shape == faces.FACE_SIZE[::-1]
     assert face.dtype == np.uint8
-    assert face.min() == 0 and face.max() == 255  # histogram stretched
+    resized = cv2.resize(gray[10:101, 10:67], faces.FACE_SIZE)
+    assert np.array_equal(face, faces.normalize(resized))
+
+
+def test_clahe_evens_out_one_sided_shadow(astronaut_face):
+    """CLAHE works per tile, so a shadowed half is brightened locally; global
+    equalizeHist leaves a much bigger left/right brightness gap."""
+    shade = np.tile(np.linspace(0.35, 1.0, 200), (200, 1))
+    shadowed = (astronaut_face * shade).astype(np.uint8)
+
+    def gap(img):
+        return abs(float(img[:, :100].mean()) - float(img[:, 100:].mean()))
+
+    assert gap(faces.normalize(shadowed)) < gap(cv2.equalizeHist(shadowed))
 
 
 def test_save_sample_writes_numbered_jpg(astronaut_face):
@@ -93,15 +106,15 @@ def test_train_ignores_non_numeric_folder(astronaut_face):
 @pytest.fixture
 def two_person_model(astronaut_face, cameraman_face):
     for i in range(25):
-        faces.save_sample(1, cv2.equalizeHist(augment(astronaut_face, i)), i)
-        faces.save_sample(2, cv2.equalizeHist(augment(cameraman_face, i)), i)
+        faces.save_sample(1, faces.normalize(augment(astronaut_face, i)), i)
+        faces.save_sample(2, faces.normalize(augment(cameraman_face, i)), i)
     faces.train()
     return faces.load_recognizer()
 
 
 def test_identifies_each_enrolled_person(two_person_model, astronaut_face, cameraman_face):
-    a = cv2.equalizeHist(augment(astronaut_face, 1000))
-    c = cv2.equalizeHist(augment(cameraman_face, 1000))
+    a = faces.normalize(augment(astronaut_face, 1000))
+    c = faces.normalize(augment(cameraman_face, 1000))
     assert faces.identify(two_person_model, a)[0] == 1
     assert faces.identify(two_person_model, c)[0] == 2
 
@@ -115,7 +128,7 @@ def test_unknown_input_is_rejected(two_person_model):
 
 
 def test_threshold_boundary(monkeypatch, two_person_model, astronaut_face):
-    face = cv2.equalizeHist(augment(astronaut_face, 1000))
+    face = faces.normalize(augment(astronaut_face, 1000))
     _, distance = faces.identify(two_person_model, face)
     monkeypatch.setattr(faces, "MATCH_THRESHOLD", distance)         # equal -> accepted
     assert faces.identify(two_person_model, face)[0] == 1
