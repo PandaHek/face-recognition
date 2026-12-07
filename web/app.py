@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import shutil
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -20,11 +21,66 @@ import db
 import faces
 import smoothing
 
-MIN_GALLERY_PHOTOS = 5
+MIN_GALLERY_PHOTOS = 1  # unique faces required; padded up to SAMPLES_PER_PERSON
 MIN_CAMERA_PHOTOS = 10
 
-app = Flask(__name__)
+WEB_DIR = Path(__file__).resolve().parent
+app = Flask(
+    __name__,
+    static_folder=str(WEB_DIR / "static"),
+    template_folder=str(WEB_DIR / "templates"),
+)
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+app.jinja_env.auto_reload = True
 _smoother = smoothing.LabelSmoother()
+_recognizer = None
+_recognizer_mtime = None
+
+
+def _get_recognizer():
+    """Keep the LBPH model in memory so each frame does not reload model.yml."""
+    global _recognizer, _recognizer_mtime
+    if not faces.db.MODEL.exists():
+        _recognizer = None
+        _recognizer_mtime = None
+        return None
+    mtime = faces.db.MODEL.stat().st_mtime
+    if _recognizer is None or _recognizer_mtime != mtime:
+        _recognizer = faces.load_recognizer()
+        _recognizer_mtime = mtime
+    return _recognizer
+
+
+def _reject_if_face_exists(cropped):
+    existing = faces.find_existing_person(cropped)
+    if existing is None:
+        return None
+    return _json_error(
+        f"This face is already enrolled as {existing['name']} "
+        f"({existing['roll_number']}). Use Strengthen in People instead."
+    )
+
+
+def _asset_version():
+    """Change whenever CSS/JS files change so browsers fetch a new URL."""
+    stamps = []
+    for path in (
+        WEB_DIR / "static" / "css" / "app.css",
+        WEB_DIR / "static" / "js" / "app.js",
+        WEB_DIR / "templates" / "index.html",
+    ):
+        if path.exists():
+            stamps.append(str(int(path.stat().st_mtime)))
+    return "-".join(stamps) or str(int(time.time()))
+
+
+@app.after_request
+def _disable_cache(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
 
 
 def _json_error(message, status=400):
@@ -53,7 +109,7 @@ def _person_payload(person):
 
 @app.get("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", asset_v=_asset_version())
 
 
 @app.get("/api/people")
@@ -74,6 +130,49 @@ def api_delete_person(person_id):
     return jsonify({"ok": True, "trained": trained, "removed": person["name"]})
 
 
+@app.post("/api/people/<int:person_id>/strengthen")
+def api_strengthen_person(person_id):
+    """Append another camera burst to an existing person's samples and retrain."""
+    person = db.get_person(person_id)
+    if person is None:
+        return _json_error("Person not found.", 404)
+
+    payload = request.get_json(silent=True) or {}
+    frames = payload.get("frames") or []
+    if len(frames) < 8:
+        return _json_error("Capture at least 8 frames to strengthen this person.")
+
+    cropped = []
+    skipped = 0
+    for data_url in frames:
+        image = _decode_data_url(data_url)
+        face = faces.face_from_bgr(image, loose=True)
+        if face is None:
+            skipped += 1
+            continue
+        cropped.append(face)
+
+    if len(cropped) < 5:
+        return _json_error(
+            f"Only {len(cropped)} frame(s) had a clear face. Need at least 5."
+        )
+
+    # Extra samples help LBPH; light-pad if the burst was short.
+    if len(cropped) < 15:
+        cropped = faces.pad_faces(cropped, target=15)
+
+    trained = faces.enroll_faces(person_id, cropped)
+    return jsonify(
+        {
+            "ok": True,
+            "person": _person_payload(db.get_person(person_id)),
+            "added": len(cropped),
+            "skipped": skipped,
+            "trained": trained,
+        }
+    )
+
+
 @app.get("/api/attendance")
 def api_attendance():
     rows = attendance.read_day()
@@ -91,15 +190,15 @@ def api_enroll_gallery():
         return _json_error("Name, roll number and branch are required.")
     if db.get_by_roll(roll_number):
         return _json_error("That roll number is already enrolled.")
-    if len(uploads) < MIN_GALLERY_PHOTOS:
-        return _json_error(f"Upload at least {MIN_GALLERY_PHOTOS} photos of the same person.")
+    if not uploads:
+        return _json_error("Upload at least one photo of the person.")
 
     cropped = []
     skipped = 0
     for upload in uploads:
         data = upload.read()
         image = faces.decode_image_bytes(data)
-        face = faces.face_from_bgr(image)
+        face = faces.face_from_bgr(image, loose=True)
         if face is None:
             skipped += 1
             continue
@@ -107,13 +206,19 @@ def api_enroll_gallery():
 
     if len(cropped) < MIN_GALLERY_PHOTOS:
         return _json_error(
-            f"Only {len(cropped)} photo(s) had a clear face. "
-            f"Need at least {MIN_GALLERY_PHOTOS}. Skipped {skipped}."
+            f"No clear face found in the uploads. Skipped {skipped} image(s)."
         )
+
+    unique = len(cropped)
+    blocked = _reject_if_face_exists(cropped)
+    if blocked is not None:
+        return blocked
+
+    padded = faces.pad_faces(cropped, target=faces.SAMPLES_PER_PERSON)
 
     person_id = db.add_person(name, roll_number, branch)
     try:
-        trained = faces.enroll_faces(person_id, cropped)
+        trained = faces.enroll_faces(person_id, padded)
     except Exception:
         db.delete_person(person_id)
         folder = db.FACES / str(person_id)
@@ -125,7 +230,9 @@ def api_enroll_gallery():
         {
             "ok": True,
             "person": _person_payload(db.get_person(person_id)),
-            "saved": len(cropped),
+            "saved": len(padded),
+            "unique": unique,
+            "duplicated": len(padded) - unique,
             "skipped": skipped,
             "trained": trained,
         }
@@ -163,6 +270,10 @@ def api_enroll_camera():
             f"Need at least {MIN_CAMERA_PHOTOS}."
         )
 
+    blocked = _reject_if_face_exists(cropped)
+    if blocked is not None:
+        return blocked
+
     person_id = db.add_person(name, roll_number, branch)
     try:
         trained = faces.enroll_faces(person_id, cropped)
@@ -191,7 +302,7 @@ def api_recognize_frame():
     if not data_url:
         return _json_error("Missing image.")
 
-    recognizer = faces.load_recognizer()
+    recognizer = _get_recognizer()
     if recognizer is None:
         return _json_error("Nobody is enrolled yet.", 400)
 
@@ -199,7 +310,11 @@ def api_recognize_frame():
     if frame is None:
         return _json_error("Could not read the image.")
 
-    annotated, matches = faces.annotate_frame(frame, recognizer, _smoother)
+    # Web UI draws overlays itself — skip OpenCV drawing and JPEG encode.
+    include_image = bool(payload.get("include_image"))
+    _, matches = faces.annotate_frame(
+        frame, recognizer, _smoother, draw=include_image, max_side=420
+    )
     marked = []
     for match in matches:
         if not match.get("confirmed") or not match.get("id"):
@@ -208,14 +323,10 @@ def api_recognize_frame():
         if person and attendance.mark(person):
             marked.append(person["name"])
 
-    return jsonify(
-        {
-            "ok": True,
-            "image": _encode_jpeg(annotated),
-            "matches": matches,
-            "marked": marked,
-        }
-    )
+    response = {"ok": True, "matches": matches, "marked": marked}
+    if include_image:
+        response["image"] = _encode_jpeg(frame)
+    return jsonify(response)
 
 
 @app.post("/api/detect/preview")

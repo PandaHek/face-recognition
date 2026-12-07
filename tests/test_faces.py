@@ -83,6 +83,26 @@ def test_enroll_faces_saves_multiple_samples_and_trains(astronaut_face):
     assert faces.load_recognizer() is not None
 
 
+def test_pad_faces_duplicates_few_photos_up_to_quota(astronaut_face):
+    few = [faces.normalize(augment(astronaut_face, i)) for i in range(3)]
+    padded = faces.pad_faces(few, target=25)
+    assert len(padded) == 25
+    assert all(face.shape == faces.FACE_SIZE[::-1] for face in padded)
+
+
+def test_find_existing_person_blocks_duplicate_face(astronaut_face, cameraman_face):
+    person_id = db.add_person("Astronaut", "A1", "CSE")
+    for i in range(20):
+        faces.save_sample(person_id, faces.normalize(augment(astronaut_face, i)), i)
+    faces.train()
+    probes = [faces.normalize(augment(astronaut_face, 900 + i)) for i in range(4)]
+    found = faces.find_existing_person(probes, min_hits=2)
+    assert found is not None
+    assert found["roll_number"] == "A1"
+    stranger = [faces.normalize(augment(cameraman_face, i)) for i in range(4)]
+    assert faces.find_existing_person(stranger, min_hits=2) is None
+
+
 # ---------- training ----------
 
 def test_train_with_no_data_returns_zero():

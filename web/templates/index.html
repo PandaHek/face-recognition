@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/app.css" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ asset_v }}" />
 </head>
 <body>
   <div class="page">
@@ -98,7 +98,7 @@
                 <label class="dropzone" id="dropzone">
                   <input type="file" id="galleryInput" accept="image/*" multiple hidden />
                   <strong>DROP PHOTOS HERE</strong>
-                  <span>or click to choose · at least 5 clear face photos of one person</span>
+                  <span>or click to choose · a few clear face photos is enough (copies fill the quota)</span>
                 </label>
                 <div class="thumbs" id="galleryThumbs"></div>
                 <p class="mono hint" id="galleryHint">0 PHOTOS SELECTED</p>
@@ -120,9 +120,10 @@
               <p>Live match against the local database.</p>
             </div>
             <div class="work-panel brackets">
-              <div class="feed tall">
-                <video id="recognizeVideo" playsinline autoplay muted hidden></video>
-                <img id="recognizeOut" alt="recognition feed" />
+              <div class="feed tall live" id="recognizeFeed">
+                <video id="recognizeVideo" class="mirror" playsinline autoplay muted></video>
+                <img id="recognizeOut" alt="" hidden />
+                <div class="face-overlays" id="faceOverlays" aria-hidden="true"></div>
                 <div class="feed-tag mono" id="recognizeStatus">PRESS START</div>
               </div>
               <div class="row-actions">
@@ -251,6 +252,34 @@
       </footer>
     </div>
   </div>
-  <script src="/static/js/app.js"></script>
+
+  <div class="modal hidden" id="strengthenModal" role="dialog" aria-modal="true">
+    <div class="modal-card brackets">
+      <div class="modal-head">
+        <div>
+          <p class="mono">STRENGTHEN</p>
+          <h3 id="strengthenTitle">Person</h3>
+        </div>
+        <button type="button" class="exit-btn" id="strengthenClose">CLOSE</button>
+      </div>
+      <div class="feed modal-feed">
+        <video id="strengthenVideo" class="mirror" playsinline autoplay muted></video>
+        <div class="feed-tag mono" id="strengthenStatus">CAMERA OFF</div>
+      </div>
+      <canvas id="strengthenCanvas" hidden></canvas>
+      <div class="row-actions end">
+        <span class="mono" id="strengthenCount">0 / 20</span>
+        <div class="row-actions">
+          <button type="button" class="btn ghost" id="strengthenCancel">CANCEL</button>
+          <button type="button" class="btn primary" id="strengthenCapture">CAPTURE BURST</button>
+        </div>
+      </div>
+      <p class="mono status" id="strengthenMsg"></p>
+      <div class="corner tl"></div><div class="corner tr"></div>
+      <div class="corner bl"></div><div class="corner br"></div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}?v={{ asset_v }}"></script>
 </body>
 </html>

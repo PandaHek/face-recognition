@@ -24,9 +24,9 @@ def open_camera():
     return camera
 
 
-def detect_faces(gray):
+def detect_faces(gray, min_size=(80, 80), min_neighbors=5):
     return _cascade.detectMultiScale(
-        gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80)
+        gray, scaleFactor=1.1, minNeighbors=min_neighbors, minSize=min_size
     )
 
 
@@ -66,12 +66,22 @@ def largest_face(gray):
     return max(boxes, key=lambda box: box[2] * box[3])
 
 
-def face_from_bgr(image):
-    """Crop and normalize the largest face in a BGR image. Returns None if none."""
+def face_from_bgr(image, loose=False):
+    """Crop and normalize the largest face in a BGR image. Returns None if none.
+
+    loose=True uses a smaller min face size and fewer neighbors, which helps
+    gallery selfies, mirrors, and glasses that the strict live detector misses.
+    """
     if image is None or image.size == 0:
         return None
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    box = largest_face(gray)
+    if loose:
+        boxes = detect_faces(gray, min_size=(40, 40), min_neighbors=3)
+        if len(boxes) == 0:
+            boxes = detect_faces(gray, min_size=(30, 30), min_neighbors=2)
+        box = max(boxes, key=lambda b: b[2] * b[3]) if len(boxes) else None
+    else:
+        box = largest_face(gray)
     if box is None:
         return None
     return crop_face(gray, box)
@@ -82,6 +92,43 @@ def decode_image_bytes(data):
     return cv2.imdecode(array, cv2.IMREAD_COLOR)
 
 
+def _augment_face(face, seed):
+    """Tiny lighting/geometry jitter so duplicated gallery samples are not identical."""
+    rng = np.random.default_rng(seed)
+    h, w = face.shape[:2]
+    angle = float(rng.uniform(-6, 6))
+    scale = float(rng.uniform(0.94, 1.06))
+    matrix = cv2.getRotationMatrix2D((w / 2, h / 2), angle, scale)
+    out = cv2.warpAffine(face, matrix, (w, h), borderMode=cv2.BORDER_REFLECT)
+    alpha = float(rng.uniform(0.85, 1.15))
+    beta = float(rng.uniform(-18, 18))
+    return cv2.convertScaleAbs(out, alpha=alpha, beta=beta)
+
+
+def pad_faces(faces_list, target=SAMPLES_PER_PERSON):
+    """Repeat/augment faces until we reach the training quota.
+
+    The originals are kept first. The next full cycle uses plain copies.
+    Anything after that gets a light brightness/rotation jitter so LBPH
+    sees a bit of variety instead of identical pixels.
+    """
+    if not faces_list:
+        return []
+    if len(faces_list) >= target:
+        return list(faces_list[:target])
+
+    padded = list(faces_list)
+    seed = 0
+    while len(padded) < target:
+        source = faces_list[len(padded) % len(faces_list)]
+        if len(padded) < 2 * len(faces_list):
+            padded.append(source.copy())
+        else:
+            padded.append(_augment_face(source, seed))
+            seed += 1
+    return padded
+
+
 def enroll_faces(person_id, faces_list):
     """Save a list of already-cropped face images and retrain. Returns sample count."""
     start = next_sample_index(person_id)
@@ -90,14 +137,38 @@ def enroll_faces(person_id, faces_list):
     return train()
 
 
-def annotate_frame(frame, recognizer, smoother=None):
-    """Detect faces, identify them, optionally smooth, draw labels.
-    Returns (annotated_bgr, list of match dicts)."""
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+def annotate_frame(frame, recognizer, smoother=None, draw=False, max_side=480):
+    """Detect faces, identify them, optionally smooth.
+
+    Returns (frame, list of match dicts). Each match includes a normalized
+    box {x,y,w,h} in 0..1 so the web UI can draw themed overlays.
+    Set draw=True only for the CLI OpenCV window.
+    max_side downscales detection for speed; boxes are mapped back to full size.
+    """
+    gray_full = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    frame_h, frame_w = gray_full.shape[:2]
+    scale = 1.0
+    gray = gray_full
+    longest = max(frame_w, frame_h)
+    if longest > max_side:
+        scale = max_side / float(longest)
+        gray = cv2.resize(
+            gray_full,
+            (int(frame_w * scale), int(frame_h * scale)),
+            interpolation=cv2.INTER_AREA,
+        )
+
     raw = []
-    for box in detect_faces(gray):
-        label, distance = identify(recognizer, crop_face(gray, box))
-        raw.append((box, label, distance))
+    for box in detect_faces(gray, min_size=(48, 48), min_neighbors=4):
+        x, y, w, h = [int(v / scale) for v in box]
+        # Clamp to full-resolution bounds.
+        x = max(0, min(x, frame_w - 1))
+        y = max(0, min(y, frame_h - 1))
+        w = max(1, min(w, frame_w - x))
+        h = max(1, min(h, frame_h - y))
+        full_box = (x, y, w, h)
+        label, distance = identify(recognizer, crop_face(gray_full, full_box))
+        raw.append((full_box, label, distance))
 
     if smoother is None:
         results = [(box, label, False, distance) for box, label, distance in raw]
@@ -111,45 +182,49 @@ def annotate_frame(frame, recognizer, smoother=None):
 
     matches = []
     for box, person_id, confirmed, distance in results:
-        x, y, w, h = box
+        x, y, w, h = [int(v) for v in box]
         person = db.get_person(person_id) if person_id is not None else None
         if person is None:
             color = (0, 0, 220)
             lines = ["Unknown"]
-            matches.append(
-                {
-                    "name": None,
-                    "roll_number": None,
-                    "branch": None,
-                    "distance": float(distance),
-                    "confirmed": False,
-                }
-            )
+            match = {
+                "name": None,
+                "roll_number": None,
+                "branch": None,
+                "distance": float(distance),
+                "confirmed": False,
+            }
         else:
             color = (0, 200, 0)
             lines = [person["name"], person["roll_number"], person["branch"]]
-            matches.append(
-                {
-                    "name": person["name"],
-                    "roll_number": person["roll_number"],
-                    "branch": person["branch"],
-                    "distance": float(distance),
-                    "confirmed": bool(confirmed),
-                    "id": person["id"],
-                }
-            )
-        cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
-        origin_y = max(20, y - 10 - 22 * (len(lines) - 1))
-        for index, line in enumerate(lines):
-            cv2.putText(
-                frame,
-                line,
-                (x, origin_y + index * 22),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                color,
-                2,
-            )
+            match = {
+                "name": person["name"],
+                "roll_number": person["roll_number"],
+                "branch": person["branch"],
+                "distance": float(distance),
+                "confirmed": bool(confirmed),
+                "id": person["id"],
+            }
+        match["box"] = {
+            "x": x / frame_w,
+            "y": y / frame_h,
+            "w": w / frame_w,
+            "h": h / frame_h,
+        }
+        matches.append(match)
+        if draw:
+            cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
+            origin_y = max(20, y - 10 - 22 * (len(lines) - 1))
+            for index, line in enumerate(lines):
+                cv2.putText(
+                    frame,
+                    line,
+                    (x, origin_y + index * 22),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6,
+                    color,
+                    2,
+                )
     return frame, matches
 
 
@@ -193,3 +268,26 @@ def identify(recognizer, face):
     if distance > MATCH_THRESHOLD:
         return None, distance
     return label, distance
+
+
+def find_existing_person(face_images, min_hits=2):
+    """If these faces already match someone enrolled, return that person dict."""
+    recognizer = load_recognizer()
+    if recognizer is None or not face_images:
+        return None
+
+    votes = {}
+    for face in face_images:
+        label, distance = identify(recognizer, face)
+        if label is None:
+            continue
+        votes[label] = votes.get(label, 0) + 1
+
+    if not votes:
+        return None
+
+    best_id, hits = max(votes.items(), key=lambda item: item[1])
+    needed = min(min_hits, len(face_images))
+    if hits < needed:
+        return None
+    return db.get_person(best_id)

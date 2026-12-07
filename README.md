@@ -6,7 +6,7 @@ A small local face recognition app. Enroll people from a **webcam** or **gallery
 
 - **Web UI** at `http://127.0.0.1:5000` — enroll by camera or gallery, recognize live, manage people and attendance
 - **Enroll by camera:** captures about 25 face frames from the webcam and retrains the model
-- **Enroll by gallery:** upload multiple clear face photos of one person (at least 5)
+- **Enroll by gallery:** upload a few clear face photos of one person; copies are padded up to 25 training samples
 - **Recognize** live: every detected face gets a box with the person's details, or **Unknown**
 - **Stable labels:** a majority vote over the last 7 frames stops names flickering
 - **Attendance:** each recognised person is logged to a daily CSV, once per day
@@ -76,7 +76,7 @@ python run_web.py
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
 - **Enroll → Camera:** start camera, capture samples, submit name / roll / branch
-- **Enroll → Gallery:** drop or pick at least 5 clear face photos of the same person
+- **Enroll → Gallery:** drop or pick a few clear face photos of the same person (even 3 is enough; extras are duplicated to fill 25 samples)
 - **Recognize:** start the live feed; confirmed matches are written to today's attendance file
 - Roll numbers must be unique. To re-enroll someone, remove them first from **People**
 
