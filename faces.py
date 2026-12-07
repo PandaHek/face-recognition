@@ -6,6 +6,9 @@ import db
 FACE_SIZE = (200, 200)
 # LBPH predict() returns a distance. Lower means a closer match.
 MATCH_THRESHOLD = 70
+# Stricter than live recognize: only block enroll when we are sure it is the same face.
+# Live matching at 70 still works; false "already enrolled" needs a much closer score.
+DUPLICATE_THRESHOLD = 48
 SAMPLES_PER_PERSON = 25
 
 _cascade = cv2.CascadeClassifier(
@@ -263,31 +266,46 @@ def load_recognizer():
     return recognizer
 
 
-def identify(recognizer, face):
+def identify(recognizer, face, threshold=None):
     label, distance = recognizer.predict(face)
-    if distance > MATCH_THRESHOLD:
+    limit = MATCH_THRESHOLD if threshold is None else threshold
+    if distance > limit:
         return None, distance
     return label, distance
 
 
-def find_existing_person(face_images, min_hits=2):
-    """If these faces already match someone enrolled, return that person dict."""
+def find_existing_person(face_images, min_hits=None, max_distance=None):
+    """If these faces already match someone enrolled, return that person dict.
+
+    Uses a stricter distance than live recognize so a different person is not
+    blocked just because LBPH guessed the nearest enrolled label.
+    """
     recognizer = load_recognizer()
     if recognizer is None or not face_images:
         return None
 
+    limit = DUPLICATE_THRESHOLD if max_distance is None else max_distance
+    # Need a clear majority of probe faces, not just a couple of lucky hits.
+    needed = max(3, (len(face_images) + 1) // 2) if min_hits is None else min_hits
+    needed = min(needed, len(face_images))
+
     votes = {}
+    score_sums = {}
     for face in face_images:
-        label, distance = identify(recognizer, face)
+        label, distance = identify(recognizer, face, threshold=limit)
         if label is None:
             continue
         votes[label] = votes.get(label, 0) + 1
+        score_sums[label] = score_sums.get(label, 0.0) + float(distance)
 
     if not votes:
         return None
 
     best_id, hits = max(votes.items(), key=lambda item: item[1])
-    needed = min(min_hits, len(face_images))
     if hits < needed:
+        return None
+    # Average distance of the winning votes must also look like a real match.
+    avg = score_sums[best_id] / hits
+    if avg > limit:
         return None
     return db.get_person(best_id)

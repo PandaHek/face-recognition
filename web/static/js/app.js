@@ -98,8 +98,8 @@
             <span>${escapeHtml(p.branch)}</span>
             <span class="mono">${p.samples}</span>
             <div class="row-actions-cell">
-              <button class="strengthen" data-boost="${p.id}" data-name="${escapeHtml(p.name)}">strengthen</button>
-              <button class="danger" data-del="${p.id}">remove</button>
+              <button class="strengthen" data-boost="${p.id}" data-name="${escapeHtml(p.name)}">STRENGTHEN</button>
+              <button class="danger" data-del="${p.id}">REMOVE</button>
             </div>
           </div>`
           )
