@@ -6,25 +6,32 @@ A small local face recognition app. You enroll people through your webcam with t
 
 - **Enroll** a person: captures 25 face photos from the webcam and retrains the model
 - **Recognize** live: every detected face gets a box with the person's details, or **Unknown**
+- **Stable labels:** a majority vote over the last 7 frames stops names flickering
+- **Attendance:** each recognised person is logged to a daily CSV, once per day
 - **List** enrolled people with how many photos each one has
 - **Remove** a person by roll number: deletes their photos and retrains the model
+- **Show today's attendance** from the menu
 
 ## How it works
 
 ```
  webcam frame ──► grayscale ──► Haar cascade ──► crop + resize 200×200 ──► LBPH predict ──► distance ≤ 70 ?
-                                (find faces)     + histogram equalize                         │
-                                                                                     yes ─────┴───── no
-                                                                              look up person      "Unknown"
-                                                                              in SQLite by id
+                                (find faces)     + CLAHE                                      │
+                                                                                 label (or None = unknown)
+                                                                                              │
+                                              majority vote over the last 7 frames of this face (smoothing.py)
+                                                                                              │
+                                          person shown on screen ── confirmed for 7 frames? ──► attendance CSV
 ```
 
 | Stage | Technique | Where |
 |-------|-----------|-------|
 | Face detection | OpenCV Haar cascade (`haarcascade_frontalface_default.xml`), faces ≥ 80×80 px | `faces.detect_faces` |
-| Preprocessing | Crop → resize to 200×200 → histogram equalization (evens out lighting) | `faces.crop_face` |
+| Preprocessing | Crop → resize to 200×200 → **CLAHE** (local contrast equalization per 8×8 tile, which corrects one-sided shadows) | `faces.crop_face`, `faces.normalize` |
 | Recognition | **LBPH** (Local Binary Patterns Histograms) from `opencv-contrib` | `faces.train`, `faces.identify` |
 | Decision | LBPH returns a *distance* (lower = closer). Above `MATCH_THRESHOLD = 70` the face is "Unknown" | `faces.identify` |
+| Smoothing | Tracks each face by position across frames and shows a label only when it wins a strict majority of the last 7 frames | `smoothing.py` |
+| Attendance | Marks a person once their label is confirmed (7 of 7 frames, with a majority); one CSV per day, at most one entry per person per day | `attendance.py` |
 | Storage | SQLite table `people(id, name, roll_number UNIQUE, branch)`; photos in `data/faces/<id>/NN.jpg` | `db.py` |
 
 The person's database `id` is also their LBPH **label** and the name of their photo folder. That shared id is what connects a prediction back to a name.
@@ -32,13 +39,15 @@ The person's database `id` is also their LBPH **label** and the name of their ph
 ### Project layout
 
 ```
-main.py         Text menu (Enroll / Recognize / List / Remove / Quit)
+main.py         Text menu (Enroll / Recognize / List / Remove / Attendance / Quit)
 enroll.py       Asks for details, captures 25 samples (1 every 5 frames, only when exactly 1 face is visible)
 recognize.py    Live recognition loop with on-screen labels
 faces.py        Camera, detection, preprocessing, training and prediction
 db.py           SQLite helpers and data paths
+smoothing.py    Per-face majority vote across frames (stops label flicker)
+attendance.py   Daily attendance CSV in data/attendance/YYYY-MM-DD.csv
 tests/          pytest suite (runs without a webcam)
-data/           Created at runtime: people.db, faces/, model.yml  (git-ignored)
+data/           Created at runtime: people.db, faces/, model.yml, attendance/  (git-ignored)
 ```
 
 ## Setup
@@ -67,11 +76,12 @@ python main.py
 2. Recognize from the camera
 3. List enrolled people
 4. Remove a person
-5. Quit
+5. Show today's attendance
+6. Quit
 ```
 
 - **Enroll:** type the name, roll number and branch, then look at the camera and move your head slightly. It needs 25 photos. If you press **Esc** early, the enrollment is kept only when at least 10 photos were captured.
-- **Recognize:** press **Q** to stop.
+- **Recognize:** press **Q** to stop. When someone is recognised steadily, the terminal prints `Marked present: <name> (<roll number>)` and a row is added to `data/attendance/<today>.csv`.
 - Roll numbers must be unique. To re-enroll someone, remove them first.
 
 ### Tuning
@@ -83,6 +93,8 @@ All tuning values are constants at the top of `faces.py`:
 | `MATCH_THRESHOLD` | `70` | Lower means stricter, with more "Unknown" results. Higher means more lenient, with more risk of mislabelling a stranger. |
 | `SAMPLES_PER_PERSON` | `25` | More samples improve robustness to pose and lighting, but enrollment takes longer. |
 | `FACE_SIZE` | `200×200` | Size of the normalized face crop. |
+| `smoothing.WINDOW` | `7` | Frames per vote. A larger value gives steadier labels but slower reactions and slower attendance marking. |
+| `smoothing.MAX_MISSED` | `5` | Frames a face can disappear before its history is forgotten. |
 
 ## Testing
 
@@ -93,26 +105,30 @@ pip install -r requirements-dev.txt
 python -m pytest -rx
 ```
 
-Current result: **40 passed, 2 xfailed** (the 2 known bugs below).
+Current result: **67 passed**.
 
 | Area | What is covered |
 |------|-----------------|
 | `db.py` | add/get, whitespace trimming, duplicate roll number rejected, missing lookups, case-insensitive sorting, delete |
 | Detection | single face, two faces, blank/white frames, random noise, faces below `minSize` ignored |
-| Training | empty data, sample count, unreadable images skipped, stale model removed when all photos are gone |
+| Preprocessing | CLAHE output, and CLAHE reducing a one-sided shadow better than global equalization |
+| Training | empty data, sample count, unreadable images skipped, stale model removed when all photos are gone, stray non-numeric folders ignored |
 | Identification | two enrolled people told apart, non-face rejected as Unknown, exact behaviour at the threshold |
-| Enroll flow | happy path, empty field, duplicate roll number, no camera, no face visible, two faces in frame (ignored), partial capture of 10 or more photos accepted |
+| Enroll flow | happy path, empty field, duplicate roll number, no camera, no face visible, two faces in frame (ignored), partial capture of 10 or more photos accepted, Ctrl+C rolls back |
 | Recognize flow | no model, no camera, known person labelled, strict threshold gives Unknown, multiple faces per frame, Q quits |
+| Smoothing | majority rules (ties are not a majority), one bad frame doesn't flicker, a stranger stays Unknown, confirmation only after a full window, two faces tracked separately, lost tracks dropped |
+| Attendance | CSV format, one entry per person per day, new file each day, names with commas or Unicode; marked only after confirmation, never for Unknown |
 | Menu | invalid choice, error messages instead of crashes, list, remove (photos and model cleaned up), unknown roll number |
 
 Distances observed in testing: the same face under new pose and lighting scored **12–19**, a mirrored face about **50**, and non-faces or other people **114–167**. The default threshold of 70 sits comfortably between them. The test images are idealized, though, so recalibrate `MATCH_THRESHOLD` with your real webcam and lighting.
 
 ## Known issues
 
-1. **Ctrl+C during enrollment leaves a half-enrolled person.** `enroll()` cleans up in its `count < 10` branch, but a `KeyboardInterrupt` skips that branch: the `finally` only releases the camera. The database row and partial photos stay behind, that roll number is blocked, and the leftover photos get trained into the model. *Workaround:* cancel with **Esc**, or remove the person through menu option 4. *Test:* `test_enroll_cancelled_with_ctrl_c_leaves_no_trace`.
-2. **Any non-numeric folder in `data/faces/` breaks training.** `train()` calls `int(folder.name)` on every subfolder, so a folder such as `backup/` raises `ValueError`. The menu prints this as `invalid literal for int()`, and enroll/remove can no longer retrain. *Test:* `test_train_ignores_non_numeric_folder`.
-3. **The Haar cascade gives occasional false positives** on textured backgrounds. The threshold normally labels these "Unknown" (in testing, one such box scored about 122). Raising `minNeighbors` in `detect_faces` reduces them.
-4. **Unpinned dependencies:** `opencv-contrib-python>=4.10` currently installs OpenCV 5.x, which works. Pin a version if you need reproducible lab machines.
+1. **The Haar cascade gives occasional false positives** on textured backgrounds. The threshold normally labels these "Unknown" (in testing, one such box scored about 122). Raising `minNeighbors` in `detect_faces` reduces them.
+2. **Unpinned dependencies:** `opencv-contrib-python>=4.10` currently installs OpenCV 5.x, which works. Pin a version if you need reproducible lab machines.
+3. **Upgrading from the original version:** preprocessing changed from `equalizeHist` to CLAHE, so photos saved by the old version don't match live faces exactly. Remove and re-enroll people who were enrolled before this change.
+
+Fixed: Ctrl+C during enrollment used to leave a half-enrolled person, and a non-numeric folder in `data/faces/` used to break training. Both are now covered by tests.
 
 ## Limitations
 

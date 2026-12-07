@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+import attendance
 import db
 import enroll
 import faces
@@ -162,13 +163,13 @@ def test_recognize_quits_on_q(enrolled_asha, fake_camera, face_frames, monkeypat
 # ---------- main menu ----------
 
 def test_menu_invalid_choice_then_quit(answers, capsys):
-    answers("9", "5")
+    answers("9", "6")
     main.main()
-    assert "Choose 1 to 5." in capsys.readouterr().out
+    assert "Choose 1 to 6." in capsys.readouterr().out
 
 
 def test_menu_reports_value_errors_instead_of_crashing(answers, capsys):
-    answers("1", "", "5")  # empty name
+    answers("1", "", "6")  # empty name
     main.main()
     assert "cannot be empty" in capsys.readouterr().out
 
@@ -192,3 +193,40 @@ def test_remove_unknown_roll_number(answers, capsys):
     answers("NOPE")
     main._remove_person()
     assert "No one with that roll number." in capsys.readouterr().out
+
+
+# ---------- attendance via recognition ----------
+
+def test_recognize_marks_attendance_once(enrolled_asha, fake_camera, face_frames, capsys):
+    fake_camera(face_frames[150:170])
+    recognize.recognize()
+    fake_camera(face_frames[170:190])  # second session the same day
+    recognize.recognize()
+    rows = attendance.read_day()
+    assert [r["roll_number"] for r in rows] == ["21CS001"]
+    assert capsys.readouterr().out.count("Marked present: Asha") == 1
+
+
+def test_no_attendance_before_label_is_confirmed(enrolled_asha, fake_camera, face_frames):
+    import smoothing
+    fake_camera(face_frames[150:150 + smoothing.WINDOW - 1])  # one frame short
+    recognize.recognize()
+    assert attendance.read_day() == []
+
+
+def test_unknown_faces_never_marked(enrolled_asha, fake_camera, face_frames, monkeypatch):
+    monkeypatch.setattr(faces, "MATCH_THRESHOLD", 0)
+    fake_camera(face_frames[150:170])
+    recognize.recognize()
+    assert attendance.read_day() == []
+
+
+def test_show_attendance_menu(enrolled_asha, fake_camera, face_frames, capsys):
+    main._show_attendance()
+    assert "No one has been marked present today." in capsys.readouterr().out
+    fake_camera(face_frames[150:160])
+    recognize.recognize()
+    capsys.readouterr()
+    main._show_attendance()
+    out = capsys.readouterr().out
+    assert "Present today: 1" in out and "21CS001  |  Asha  |  CSE" in out
