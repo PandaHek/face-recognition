@@ -1,5 +1,6 @@
 import shutil
 
+import attendance
 import db
 import enroll
 import faces
@@ -32,24 +33,36 @@ def _remove_person():
     print(f"Removed {person['name']}. Model now uses {trained} photos.")
 
 
+def _show_attendance():
+    rows = attendance.read_day()
+    if not rows:
+        print("No one has been marked present today.")
+        return
+    print(f"Present today: {len(rows)}")
+    for row in rows:
+        print(f"{row['time']}  |  {row['roll_number']}  |  {row['name']}  |  {row['branch']}")
+
+
 def main():
     actions = {
         "1": ("Enroll a person", enroll.enroll),
         "2": ("Recognize from the camera", recognize.recognize),
         "3": ("List enrolled people", _list_people),
         "4": ("Remove a person", _remove_person),
+        "5": ("Show today's attendance", _show_attendance),
     }
+    quit_key = str(len(actions) + 1)
     while True:
         print()
         for key, (label, _) in actions.items():
             print(f"{key}. {label}")
-        print("5. Quit")
+        print(f"{quit_key}. Quit")
         choice = input("> ").strip()
-        if choice == "5":
+        if choice == quit_key:
             return
         action = actions.get(choice)
         if action is None:
-            print("Choose 1 to 5.")
+            print(f"Choose 1 to {quit_key}.")
             continue
         try:
             action[1]()

@@ -13,6 +13,14 @@ def _ask(prompt):
     return value
 
 
+def _discard(person_id):
+    """Undo a partial enrollment: remove the database row and any saved photos."""
+    db.delete_person(person_id)
+    folder = db.FACES / str(person_id)
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
 def enroll():
     name = _ask("Name: ")
     roll_number = _ask("Roll number: ")
@@ -59,15 +67,17 @@ def enroll():
                 frame_gap = max(0, frame_gap - 1)
             if cv2.waitKey(1) & 0xFF == 27:
                 break
+    except BaseException:
+        # Ctrl+C (KeyboardInterrupt is not an Exception subclass) or any crash
+        # mid-capture: roll back so no half-enrolled person is left behind.
+        _discard(person_id)
+        raise
     finally:
         camera.release()
         cv2.destroyAllWindows()
 
     if count < 10:
-        db.delete_person(person_id)
-        folder = db.FACES / str(person_id)
-        if folder.exists():
-            shutil.rmtree(folder)
+        _discard(person_id)
         print("Enrollment cancelled. At least 10 face photos are required.")
         return
 

@@ -11,6 +11,10 @@ SAMPLES_PER_PERSON = 25
 _cascade = cv2.CascadeClassifier(
     cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
 )
+# CLAHE (Contrast Limited Adaptive Histogram Equalization) equalizes each 8x8
+# tile separately, so a shadow on one side of the face is corrected locally
+# instead of being averaged into one global histogram like equalizeHist does.
+_clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
 
 def open_camera():
@@ -29,8 +33,12 @@ def detect_faces(gray):
 def crop_face(gray, box):
     x, y, w, h = box
     face = gray[y : y + h, x : x + w]
-    face = cv2.resize(face, FACE_SIZE)
-    return cv2.equalizeHist(face)
+    return normalize(cv2.resize(face, FACE_SIZE))
+
+
+def normalize(face):
+    """Lighting normalization applied to every face before training/prediction."""
+    return _clahe.apply(face)
 
 
 def save_sample(person_id, face, index):
@@ -46,7 +54,8 @@ def train():
     if not db.FACES.exists():
         return 0
     for folder in sorted(db.FACES.iterdir()):
-        if not folder.is_dir():
+        # Only numeric folders are people (folder name = database id / label).
+        if not folder.is_dir() or not folder.name.isdigit():
             continue
         person_id = int(folder.name)
         for path in sorted(folder.glob("*.jpg")):
