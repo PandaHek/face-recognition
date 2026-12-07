@@ -46,7 +46,8 @@ def train():
     if not db.FACES.exists():
         return 0
     for folder in sorted(db.FACES.iterdir()):
-        if not folder.is_dir():
+        # Only numeric folders are people (folder name = database id / label).
+        if not folder.is_dir() or not folder.name.isdigit():
             continue
         person_id = int(folder.name)
         for path in sorted(folder.glob("*.jpg")):

@@ -81,8 +81,6 @@ def test_train_deletes_stale_model_when_all_samples_gone(astronaut_face):
     assert not db.MODEL.exists()
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="Known bug: faces.train() calls int(folder.name) on every folder")
 def test_train_ignores_non_numeric_folder(astronaut_face):
     """A stray folder (e.g. 'backup') inside data/faces should not break training."""
     faces.save_sample(1, astronaut_face, 0)

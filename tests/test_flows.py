@@ -84,8 +84,6 @@ def test_enroll_accepts_partial_capture_of_at_least_10(answers, fake_camera, fac
     assert 10 <= photo_count(person["id"]) < faces.SAMPLES_PER_PERSON
 
 
-@pytest.mark.xfail(strict=True,
-                   reason="Known bug: Ctrl+C skips the count<10 cleanup, leaving an orphan DB row and photos")
 def test_enroll_cancelled_with_ctrl_c_leaves_no_trace(answers, fake_camera, face_frames):
     """Ctrl+C halfway through capture should behave like Esc: nothing saved."""
     answers("Asha", "21CS001", "CSE")
