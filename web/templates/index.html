@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Face One — Local Lab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <div class="page">
+    <div class="frame">
+      <header class="status">
+        <div class="status-left">
+          <span class="rec" id="recPill"><i></i> REC</span>
+          <span class="mono" id="clock">00:00:00</span>
+        </div>
+        <div class="status-right">
+          <button type="button" class="icon-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">
+            <span class="sun"></span>
+          </button>
+          <button type="button" class="exit-btn" id="exitBtn">EXIT</button>
+        </div>
+      </header>
+
+      <div class="layout">
+        <aside class="rail">
+          <div class="brand-block">
+            <div class="cross">+</div>
+            <div class="barcode" aria-hidden="true"></div>
+            <p class="mono sn">S/N FR-001-026</p>
+          </div>
+          <nav class="nav">
+            <button class="nav-item active" data-view="overview">OVERVIEW</button>
+            <button class="nav-item" data-view="enroll">ENROLL</button>
+            <button class="nav-item" data-view="recognize">RECOGNIZE</button>
+            <button class="nav-item" data-view="people">PEOPLE</button>
+            <button class="nav-item" data-view="attendance">ATTENDANCE</button>
+          </nav>
+          <p class="mono rail-note">LOCAL · OFFLINE<br />LBPH ENGINE</p>
+        </aside>
+
+        <section class="stage-wrap">
+          <!-- OVERVIEW -->
+          <div class="view active" id="view-overview">
+            <div class="product-stage brackets">
+              <div class="product-glow"></div>
+              <div class="cam-unit">
+                <div class="cam-ring">
+                  <div class="cam-lens">
+                    <span class="mono lens-label">FR-1</span>
+                  </div>
+                </div>
+                <div class="cam-base">
+                  <span class="mono">FACE ONE</span>
+                  <strong id="overviewCount">0</strong>
+                  <span class="mono">ENROLLED</span>
+                </div>
+              </div>
+              <div class="corner tl"></div><div class="corner tr"></div>
+              <div class="corner bl"></div><div class="corner br"></div>
+            </div>
+            <div class="title-block">
+              <h1>Face One</h1>
+              <p>Local face recognition for your lab demo. Enroll from camera or gallery photos, then match live — names and roll numbers stay on this machine.</p>
+            </div>
+          </div>
+
+          <!-- ENROLL -->
+          <div class="view" id="view-enroll">
+            <div class="view-title">
+              <h2>ENROLL</h2>
+              <p>Add one person with camera samples or multiple gallery photos.</p>
+            </div>
+            <form id="enrollForm" class="work-panel brackets">
+              <div class="fields">
+                <label><span>NAME</span><input name="name" required placeholder="Full name" /></label>
+                <label><span>ROLL NUMBER</span><input name="roll_number" required placeholder="1RV23CS001" /></label>
+                <label><span>BRANCH</span><input name="branch" required placeholder="CSE" /></label>
+              </div>
+
+              <div class="mode-panel active" id="mode-camera">
+                <div class="feed">
+                  <video id="enrollVideo" playsinline autoplay muted></video>
+                  <canvas id="enrollCanvas" hidden></canvas>
+                  <div class="feed-tag mono" id="enrollStatus">CAMERA OFF</div>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="btn ghost" id="startEnrollCam">START CAMERA</button>
+                  <button type="button" class="btn" id="captureEnroll" disabled>CAPTURE SAMPLES</button>
+                  <span class="mono" id="captureCount">0 / 25</span>
+                </div>
+              </div>
+
+              <div class="mode-panel" id="mode-gallery">
+                <label class="dropzone" id="dropzone">
+                  <input type="file" id="galleryInput" accept="image/*" multiple hidden />
+                  <strong>DROP PHOTOS HERE</strong>
+                  <span>or click to choose · at least 5 clear face photos of one person</span>
+                </label>
+                <div class="thumbs" id="galleryThumbs"></div>
+                <p class="mono hint" id="galleryHint">0 PHOTOS SELECTED</p>
+              </div>
+
+              <div class="row-actions end">
+                <p class="mono status" id="enrollMsg"></p>
+                <button type="submit" class="btn primary" id="enrollSubmit">+ ENROLL PERSON</button>
+              </div>
+              <div class="corner tl"></div><div class="corner tr"></div>
+              <div class="corner bl"></div><div class="corner br"></div>
+            </form>
+          </div>
+
+          <!-- RECOGNIZE -->
+          <div class="view" id="view-recognize">
+            <div class="view-title">
+              <h2>RECOGNIZE</h2>
+              <p>Live match against the local database.</p>
+            </div>
+            <div class="work-panel brackets">
+              <div class="feed tall">
+                <video id="recognizeVideo" playsinline autoplay muted hidden></video>
+                <img id="recognizeOut" alt="recognition feed" />
+                <div class="feed-tag mono" id="recognizeStatus">PRESS START</div>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn primary" id="startRecognize">START</button>
+                <button type="button" class="btn ghost" id="stopRecognize" disabled>STOP</button>
+                <span class="mono status" id="recognizeMsg"></span>
+              </div>
+              <div class="corner tl"></div><div class="corner tr"></div>
+              <div class="corner bl"></div><div class="corner br"></div>
+            </div>
+          </div>
+
+          <!-- PEOPLE -->
+          <div class="view" id="view-people">
+            <div class="view-title">
+              <h2>PEOPLE</h2>
+              <p>Everyone stored in the local database.</p>
+            </div>
+            <div class="work-panel brackets">
+              <div class="table" id="peopleTable"></div>
+              <div class="corner tl"></div><div class="corner tr"></div>
+              <div class="corner bl"></div><div class="corner br"></div>
+            </div>
+          </div>
+
+          <!-- ATTENDANCE -->
+          <div class="view" id="view-attendance">
+            <div class="view-title">
+              <h2>ATTENDANCE</h2>
+              <p>Confirmed matches logged once per person per day.</p>
+            </div>
+            <div class="work-panel brackets">
+              <div class="table" id="attendanceTable"></div>
+              <div class="corner tl"></div><div class="corner tr"></div>
+              <div class="corner bl"></div><div class="corner br"></div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="sidepanel" id="sidepanel">
+          <div class="panel-block">
+            <p class="panel-label">SELECT MODE</p>
+            <div class="swatches" id="modeSwatches">
+              <button type="button" class="swatch camera active" data-mode="camera" title="Camera"></button>
+              <button type="button" class="swatch gallery" data-mode="gallery" title="Gallery"></button>
+              <button type="button" class="swatch muted" disabled title="Reserved"></button>
+            </div>
+          </div>
+
+          <div class="panel-block">
+            <p class="panel-label">SELECT MODULE</p>
+            <div class="modules">
+              <button type="button" class="mod active" data-go="enroll" title="Enroll">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+              <button type="button" class="mod" data-go="recognize" title="Recognize">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 4H5v3M16 4h3v3M8 20H5v-3M16 20h3v-3"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+              <button type="button" class="mod" data-go="people" title="People">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3"/><path d="M5 19c1.5-3 4-4.5 7-4.5S17.5 16 19 19"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-block">
+            <p class="panel-label">INPUT TYPE</p>
+            <div class="mounts">
+              <button type="button" class="mount active" data-mode="camera">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/></svg>
+                <span>CAM</span>
+              </button>
+              <button type="button" class="mount" data-mode="gallery">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="m4 15 4-4 3 3 4-5 5 6"/></svg>
+                <span>GALLERY</span>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" class="cart-btn" data-go="enroll">+ ENROLL PERSON</button>
+
+          <div class="panel-meta mono">
+            <div>THRESH 70</div>
+            <div>SAMPLES 25</div>
+            <div>CLAHE ON</div>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="features">
+        <div class="feature">
+          <div class="ficon">
+            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="10"/><circle cx="24" cy="24" r="4"/><path d="M24 8v4M24 36v4M8 24h4M36 24h4"/></svg>
+          </div>
+          <div>
+            <strong>HAAR DETECT</strong>
+            <p>Finds faces in each frame before matching.</p>
+          </div>
+        </div>
+        <div class="feature">
+          <div class="ficon">
+            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 30c4-8 8-12 14-12s10 4 14 12"/><circle cx="24" cy="18" r="5"/></svg>
+          </div>
+          <div>
+            <strong>LBPH MATCH</strong>
+            <p>Classical texture patterns, no cloud model.</p>
+          </div>
+        </div>
+        <div class="feature">
+          <div class="ficon">
+            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="12" y="10" width="24" height="28" rx="2"/><path d="M18 18h12M18 24h12M18 30h8"/></svg>
+          </div>
+          <div>
+            <strong>GALLERY IN</strong>
+            <p>Enroll with multiple photos of one person.</p>
+          </div>
+        </div>
+        <div class="feature">
+          <div class="ficon">
+            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 24h32M24 8v32"/><circle cx="24" cy="24" r="12"/></svg>
+          </div>
+          <div>
+            <strong>ATTENDANCE</strong>
+            <p>Logs a confirmed match once per day.</p>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

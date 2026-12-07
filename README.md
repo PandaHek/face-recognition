@@ -1,16 +1,16 @@
 # Face Recognition (Webcam Lab Demo)
 
-A small local face recognition app. You enroll people through your webcam with their **name, roll number and branch**. The app then recognizes them live and draws their details on screen. Everything runs offline on your machine: no cloud services, no GPU, no deep-learning models.
+A small local face recognition app. Enroll people from a **webcam** or **gallery photos** (multiple images per person) with their **name, roll number and branch**. Then recognize them live. Everything runs offline on your machine: no cloud services, no GPU, no deep-learning models.
 
 ## Features
 
-- **Enroll** a person: captures 25 face photos from the webcam and retrains the model
+- **Web UI** at `http://127.0.0.1:5000` — enroll by camera or gallery, recognize live, manage people and attendance
+- **Enroll by camera:** captures about 25 face frames from the webcam and retrains the model
+- **Enroll by gallery:** upload multiple clear face photos of one person (at least 5)
 - **Recognize** live: every detected face gets a box with the person's details, or **Unknown**
 - **Stable labels:** a majority vote over the last 7 frames stops names flickering
 - **Attendance:** each recognised person is logged to a daily CSV, once per day
-- **List** enrolled people with how many photos each one has
-- **Remove** a person by roll number: deletes their photos and retrains the model
-- **Show today's attendance** from the menu
+- **List / remove** enrolled people; photos and model stay local
 
 ## How it works
 
@@ -39,12 +39,14 @@ The person's database `id` is also their LBPH **label** and the name of their ph
 ### Project layout
 
 ```
-main.py         Text menu (Enroll / Recognize / List / Remove / Attendance / Quit)
-enroll.py       Asks for details, captures 25 samples (1 every 5 frames, only when exactly 1 face is visible)
-recognize.py    Live recognition loop with on-screen labels
-faces.py        Camera, detection, preprocessing, training and prediction
+run_web.py      Starts the local webpage (recommended)
+web/            Flask app, HTML, CSS, JS
+main.py         Optional text menu (Enroll / Recognize / List / Remove / Attendance / Quit)
+enroll.py       CLI camera enrollment
+recognize.py    CLI live recognition
+faces.py        Detection, preprocessing, training, prediction, gallery helpers
 db.py           SQLite helpers and data paths
-smoothing.py    Per-face majority vote across frames (stops label flicker)
+smoothing.py    Per-face majority vote across frames
 attendance.py   Daily attendance CSV in data/attendance/YYYY-MM-DD.csv
 tests/          pytest suite (runs without a webcam)
 data/           Created at runtime: people.db, faces/, model.yml, attendance/  (git-ignored)
@@ -52,7 +54,7 @@ data/           Created at runtime: people.db, faces/, model.yml, attendance/  (
 
 ## Setup
 
-You need Python 3.10+ and a webcam. On Windows the app opens the camera through DirectShow first, then falls back to the default backend.
+You need Python 3.10+. A webcam is needed for live camera enroll/recognize; gallery enroll works from image files alone.
 
 ```bash
 git clone https://github.com/PandaHek/face-recognition
@@ -65,24 +67,27 @@ pip install -r requirements.txt
 
 > Use **`opencv-contrib-python`**, not `opencv-python`. The `cv2.face` module (LBPH) only ships in the contrib build. If both packages are installed they conflict, so uninstall `opencv-python`.
 
-## Usage
+## Usage (web UI)
+
+```bash
+python run_web.py
+```
+
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
+
+- **Enroll → Camera:** start camera, capture samples, submit name / roll / branch
+- **Enroll → Gallery:** drop or pick at least 5 clear face photos of the same person
+- **Recognize:** start the live feed; confirmed matches are written to today's attendance file
+- Roll numbers must be unique. To re-enroll someone, remove them first from **People**
+
+## Usage (optional CLI)
 
 ```bash
 python main.py
 ```
 
-```
-1. Enroll a person
-2. Recognize from the camera
-3. List enrolled people
-4. Remove a person
-5. Show today's attendance
-6. Quit
-```
-
-- **Enroll:** type the name, roll number and branch, then look at the camera and move your head slightly. It needs 25 photos. If you press **Esc** early, the enrollment is kept only when at least 10 photos were captured.
-- **Recognize:** press **Q** to stop. When someone is recognised steadily, the terminal prints `Marked present: <name> (<roll number>)` and a row is added to `data/attendance/<today>.csv`.
-- Roll numbers must be unique. To re-enroll someone, remove them first.
+- **Enroll:** look at the camera and move your head slightly. It needs 25 photos (Esc keeps the enrollment only if at least 10 were captured).
+- **Recognize:** press **Q** in the camera window to stop.
 
 ### Tuning
 

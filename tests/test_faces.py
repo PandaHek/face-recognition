@@ -63,6 +63,26 @@ def test_save_sample_writes_numbered_jpg(astronaut_face):
     assert (db.FACES / "7" / "03.jpg").exists()
 
 
+def test_face_from_bgr_returns_normalized_crop(astronaut_bgr):
+    face = faces.face_from_bgr(astronaut_bgr)
+    assert face is not None
+    assert face.shape == faces.FACE_SIZE[::-1]
+
+
+def test_face_from_bgr_returns_none_without_a_face():
+    blank = np.full((240, 320, 3), 200, np.uint8)
+    assert faces.face_from_bgr(blank) is None
+
+
+def test_enroll_faces_saves_multiple_samples_and_trains(astronaut_face):
+    person_id = db.add_person("Gallery User", "G1", "CSE")
+    samples = [faces.normalize(augment(astronaut_face, i)) for i in range(6)]
+    trained = faces.enroll_faces(person_id, samples)
+    assert trained == 6
+    assert faces.sample_count(person_id) == 6
+    assert faces.load_recognizer() is not None
+
+
 # ---------- training ----------
 
 def test_train_with_no_data_returns_zero():
