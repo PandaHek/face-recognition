@@ -1,0 +1,194 @@
+"""Flask API tests using the test client (no browser, no webcam)."""
+
+import base64
+import io
+
+import cv2
+import numpy as np
+import pytest
+
+import db
+import faces
+from conftest import augment
+
+web_app = pytest.importorskip("web.app")
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(web_app, "_smoother", web_app.smoothing.LabelSmoother())
+    monkeypatch.setattr(web_app, "_recognizer", None)
+    monkeypatch.setattr(web_app, "_recognizer_mtime", None)
+    web_app.app.config["TESTING"] = True
+    return web_app.app.test_client()
+
+
+def data_url(bgr):
+    ok, buf = cv2.imencode(".jpg", bgr)
+    assert ok
+    return "data:image/jpeg;base64," + base64.b64encode(buf).decode()
+
+
+def jpeg_file(bgr, name="p.jpg"):
+    ok, buf = cv2.imencode(".jpg", bgr)
+    return (io.BytesIO(buf.tobytes()), name)
+
+
+@pytest.fixture
+def camera_frames(astronaut_bgr):
+    return [data_url(augment(astronaut_bgr, i)) for i in range(12)]
+
+
+def enroll_camera(client, frames, roll="21CS001", name="Asha"):
+    return client.post(
+        "/api/enroll/camera",
+        json={"name": name, "roll_number": roll, "branch": "CSE", "frames": frames},
+    )
+
+
+# ---------- pages and listing ----------
+
+def test_index_page_loads(client):
+    res = client.get("/")
+    assert res.status_code == 200
+    assert b"<html" in res.data.lower()
+
+
+def test_people_empty(client):
+    assert client.get("/api/people").get_json() == {"ok": True, "people": []}
+
+
+# ---------- enrollment ----------
+
+def test_camera_enroll_happy_path(client, camera_frames):
+    res = enroll_camera(client, camera_frames)
+    body = res.get_json()
+    assert res.status_code == 200 and body["ok"]
+    assert body["person"]["roll_number"] == "21CS001"
+    assert faces.sample_count(body["person"]["id"]) == body["saved"]
+    assert db.MODEL.exists()
+
+
+def test_camera_enroll_requires_fields(client, camera_frames):
+    res = client.post("/api/enroll/camera", json={"name": "Asha", "frames": camera_frames})
+    assert res.status_code == 400
+    assert "required" in res.get_json()["error"]
+
+
+def test_camera_enroll_needs_enough_frames(client, camera_frames):
+    res = enroll_camera(client, camera_frames[:3])
+    assert res.status_code == 400
+    assert db.list_people() == []
+
+
+def test_camera_enroll_rejects_frames_without_faces(client):
+    blank = data_url(np.full((480, 640, 3), 120, np.uint8))
+    res = enroll_camera(client, [blank] * 12)
+    assert res.status_code == 400
+    assert "clear face" in res.get_json()["error"]
+    assert db.list_people() == []
+
+
+def test_duplicate_roll_number_rejected(client, camera_frames):
+    enroll_camera(client, camera_frames)
+    res = enroll_camera(client, camera_frames, name="Other")
+    assert res.status_code == 400
+    assert "already enrolled" in res.get_json()["error"]
+
+
+def test_same_face_under_new_roll_number_rejected(client, camera_frames):
+    enroll_camera(client, camera_frames)
+    res = enroll_camera(client, camera_frames, roll="21CS999", name="Impostor")
+    assert res.status_code == 400
+    assert "already enrolled as Asha" in res.get_json()["error"]
+    assert len(db.list_people()) == 1
+
+
+def test_gallery_enroll_rejects_images_without_faces(client):
+    blank = np.full((300, 300, 3), 200, np.uint8)
+    res = client.post(
+        "/api/enroll/gallery",
+        data={"name": "Asha", "roll_number": "1", "branch": "CSE",
+              "photos": [jpeg_file(blank, f"{i}.jpg") for i in range(3)]},
+        content_type="multipart/form-data",
+    )
+    assert res.status_code == 400
+    assert db.list_people() == []
+
+
+def test_delete_person_removes_photos_and_model(client, camera_frames):
+    pid = enroll_camera(client, camera_frames).get_json()["person"]["id"]
+    res = client.delete(f"/api/people/{pid}")
+    assert res.get_json()["removed"] == "Asha"
+    assert db.list_people() == []
+    assert not (db.FACES / str(pid)).exists()
+    assert not db.MODEL.exists()
+
+
+def test_delete_unknown_person_404(client):
+    assert client.delete("/api/people/999").status_code == 404
+
+
+# ---------- recognition ----------
+
+def test_recognize_without_model(client, astronaut_bgr):
+    res = client.post("/api/recognize/frame", json={"image": data_url(astronaut_bgr)})
+    assert res.status_code == 400
+
+
+def test_recognize_missing_or_bad_image(client, camera_frames):
+    enroll_camera(client, camera_frames)
+    assert client.post("/api/recognize/frame", json={}).status_code == 400
+    bad = "data:image/jpeg;base64," + base64.b64encode(b"not a jpeg").decode()
+    assert client.post("/api/recognize/frame", json={"image": bad}).status_code == 400
+
+
+def test_recognize_marks_attendance_once(client, camera_frames, astronaut_bgr):
+    enroll_camera(client, camera_frames)
+    marked = []
+    for i in range(10):
+        body = client.post(
+            "/api/recognize/frame", json={"image": data_url(augment(astronaut_bgr, 500 + i))}
+        ).get_json()
+        assert body["matches"] and body["matches"][0]["name"] == "Asha"
+        marked += body["marked"]
+    assert marked == ["Asha"]
+    rows = client.get("/api/attendance").get_json()["rows"]
+    assert [r["roll_number"] for r in rows] == ["21CS001"]
+
+
+def test_reset_clears_vote_history(client, camera_frames, astronaut_bgr):
+    enroll_camera(client, camera_frames)
+    for i in range(3):
+        client.post("/api/recognize/frame", json={"image": data_url(augment(astronaut_bgr, i))})
+    assert web_app._smoother.tracks
+    assert client.post("/api/recognize/reset").get_json()["ok"]
+    assert web_app._smoother.tracks == []
+
+
+# ---------- safety ----------
+
+def test_cross_site_write_is_refused(client, camera_frames):
+    res = client.post(
+        "/api/enroll/camera",
+        json={"name": "X", "roll_number": "1", "branch": "CSE", "frames": camera_frames},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert res.status_code == 403
+    assert db.list_people() == []
+
+
+def test_same_origin_write_is_allowed(client, camera_frames):
+    res = client.post(
+        "/api/enroll/camera",
+        json={"name": "Asha", "roll_number": "1", "branch": "CSE", "frames": camera_frames},
+        headers={"Origin": "http://localhost"},
+    )
+    assert res.status_code == 200
+
+
+def test_upload_size_limit(client, monkeypatch):
+    monkeypatch.setitem(web_app.app.config, "MAX_CONTENT_LENGTH", 1024)
+    res = client.post("/api/recognize/frame", data=b"x" * 5000, content_type="application/json")
+    assert res.status_code == 413
+    assert "too large" in res.get_json()["error"]

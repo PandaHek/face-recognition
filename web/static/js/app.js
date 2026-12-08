@@ -524,6 +524,8 @@
   async function startRecognize() {
     stopRecognize();
     await ensureFaceDetector();
+    // Start each session with a fresh vote history on the server.
+    await api("/api/recognize/reset", { method: "POST" });
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,

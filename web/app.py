@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import cv2
 import numpy as np
@@ -32,10 +34,40 @@ app = Flask(
 )
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+# Largest request accepted (a gallery upload of ~40 phone photos fits).
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
 app.jinja_env.auto_reload = True
 _smoother = smoothing.LabelSmoother()
 _recognizer = None
 _recognizer_mtime = None
+# Flask serves requests on several threads; the smoother and the cached
+# recognizer are shared, so frame processing runs one request at a time.
+_recognize_lock = threading.Lock()
+
+
+@app.before_request
+def _block_cross_site_writes():
+    """Refuse state-changing requests sent by other websites.
+
+    The server only listens on 127.0.0.1, but any page open in the same browser
+    could still submit a form to it (e.g. silently enroll someone). Browsers
+    attach an Origin header to such requests, so we only accept writes whose
+    Origin is this server itself, or that carry no Origin (curl, tests).
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return None
+    if urlsplit(origin).netloc != request.host:
+        return _json_error("Cross-site request refused.", 403)
+    return None
+
+
+@app.errorhandler(413)
+def _too_large(_error):
+    limit_mb = app.config["MAX_CONTENT_LENGTH"] // (1024 * 1024)
+    return _json_error(f"Upload too large (limit {limit_mb} MB). Use fewer or smaller photos.", 413)
 
 
 def _get_recognizer():
@@ -312,21 +344,31 @@ def api_recognize_frame():
 
     # Web UI draws overlays itself — skip OpenCV drawing and JPEG encode.
     include_image = bool(payload.get("include_image"))
-    _, matches = faces.annotate_frame(
-        frame, recognizer, _smoother, draw=include_image, max_side=420
-    )
-    marked = []
-    for match in matches:
-        if not match.get("confirmed") or not match.get("id"):
-            continue
-        person = db.get_person(match["id"])
-        if person and attendance.mark(person):
-            marked.append(person["name"])
+    with _recognize_lock:
+        _, matches = faces.annotate_frame(
+            frame, recognizer, _smoother, draw=include_image, max_side=420
+        )
+        marked = []
+        for match in matches:
+            if not match.get("confirmed") or not match.get("id"):
+                continue
+            person = db.get_person(match["id"])
+            if person and attendance.mark(person):
+                marked.append(person["name"])
 
     response = {"ok": True, "matches": matches, "marked": marked}
     if include_image:
         response["image"] = _encode_jpeg(frame)
     return jsonify(response)
+
+
+@app.post("/api/recognize/reset")
+def api_recognize_reset():
+    """Forget face tracks from an earlier session; called when Start is pressed."""
+    global _smoother
+    with _recognize_lock:
+        _smoother = smoothing.LabelSmoother()
+    return jsonify({"ok": True})
 
 
 @app.post("/api/detect/preview")
@@ -340,9 +382,10 @@ def api_detect_preview():
     if frame is None:
         return _json_error("Could not read the image.")
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    for (x, y, w, h) in faces.detect_faces(gray):
+    boxes = faces.detect_faces(gray)
+    for (x, y, w, h) in boxes:
         cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 180, 255), 2)
-    return jsonify({"ok": True, "image": _encode_jpeg(frame), "faces": len(faces.detect_faces(gray))})
+    return jsonify({"ok": True, "image": _encode_jpeg(frame), "faces": len(boxes)})
 
 
 def main():
