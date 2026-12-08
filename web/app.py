@@ -23,7 +23,10 @@ import db
 import faces
 import smoothing
 
-MIN_GALLERY_PHOTOS = 1  # unique faces required; padded up to SAMPLES_PER_PERSON
+# Distinct photos with a detectable face required for gallery enrollment.
+# They are topped up to SAMPLES_PER_PERSON with jittered variants, but one
+# photo is too little real variety for reliable matching.
+MIN_GALLERY_PHOTOS = 3
 MIN_CAMERA_PHOTOS = 10
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -62,16 +65,20 @@ def _only_local_requests():
        the Host header alone would not help, because the attacker controls it.
     2. Origin check (writes): any page open in the same browser can submit a
        form to 127.0.0.1 (e.g. silently enroll someone). Browsers attach an
-       Origin header to such requests; it must also be a local host. Requests
-       with no Origin (curl, tests) are allowed.
+       Origin header to such requests; it must be exactly this server
+       (scheme + host + port), so even another local app on a different port
+       is refused. Once step 1 passed, request.host is trustworthy to compare
+       against. Requests with no Origin (curl, tests) are allowed.
     """
     if not _is_local(urlsplit(f"//{request.host}").hostname):
         return _json_error("Unknown host.", 403)
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return None
     origin = request.headers.get("Origin")
-    if origin is not None and not _is_local(urlsplit(origin).hostname):
-        return _json_error("Cross-site request refused.", 403)
+    if origin is not None:
+        parts = urlsplit(origin)
+        if parts.scheme not in ("http", "https") or parts.netloc.lower() != request.host.lower():
+            return _json_error("Cross-site request refused.", 403)
     return None
 
 
@@ -249,7 +256,8 @@ def api_enroll_gallery():
 
     if len(cropped) < MIN_GALLERY_PHOTOS:
         return _json_error(
-            f"No clear face found in the uploads. Skipped {skipped} image(s)."
+            f"Found a clear face in {len(cropped)} photo(s); need at least "
+            f"{MIN_GALLERY_PHOTOS} different photos. Skipped {skipped} without a face."
         )
 
     unique = len(cropped)

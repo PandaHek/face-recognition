@@ -1,6 +1,6 @@
 (() => {
   const TARGET_CAMERA = 25;
-  const MIN_GALLERY = 1;
+  const MIN_GALLERY = 3;
 
   const STRENGTHEN_BURST = 20;
   const state = {
@@ -253,7 +253,7 @@
       let data;
       if (state.mode === "gallery") {
         if (state.galleryFiles.length < MIN_GALLERY) {
-          throw new Error("Select at least one photo with a clear face.");
+          throw new Error(`Select at least ${MIN_GALLERY} different photos with a clear face.`);
         }
         const body = new FormData();
         body.append("name", name);
@@ -486,7 +486,11 @@
     state.identifyBusy = true;
     try {
       // Smaller frame = faster upload + faster server detect.
-      const canvas = grabVideoFrame(video, true);
+      // Send the frame UNMIRRORED: enrollment samples are unmirrored, and LBP
+      // codes change when an image is flipped (a mirrored face scored a median
+      // distance of ~52 instead of ~34 on real samples), so matching must see
+      // the same orientation. Only the on-screen preview is mirrored.
+      const canvas = grabVideoFrame(video, false);
       const small = document.createElement("canvas");
       const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
       small.width = Math.max(1, Math.round(canvas.width * scale));
@@ -500,7 +504,11 @@
           include_image: false,
         }),
       });
-      state.identities = data.matches || [];
+      // Server boxes are in camera (unmirrored) space; the preview is
+      // CSS-mirrored, so flip x to line the boxes up with the face on screen.
+      state.identities = (data.matches || []).map((m) =>
+        m.box ? { ...m, box: { ...m.box, x: 1 - m.box.x - m.box.w } } : m
+      );
       // If browser face detection is unavailable, drive tracks from server boxes.
       const local = await detectLocalBoxes(video);
       if (local === null) {
@@ -626,7 +634,8 @@
     setMsg($("#strengthenMsg"), "capturing…");
     const frames = [];
     for (let i = 0; i < STRENGTHEN_BURST; i++) {
-      frames.push(grabVideoFrame(video, true).toDataURL("image/jpeg", 0.85));
+      // Unmirrored, to match enrollment and recognition orientation.
+      frames.push(grabVideoFrame(video, false).toDataURL("image/jpeg", 0.85));
       $("#strengthenCount").textContent = `${i + 1} / ${STRENGTHEN_BURST}`;
       $("#strengthenStatus").textContent = "capturing · move your head slightly";
       await wait(90);

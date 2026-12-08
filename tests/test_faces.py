@@ -90,6 +90,46 @@ def test_pad_faces_duplicates_few_photos_up_to_quota(astronaut_face):
     assert all(face.shape == faces.FACE_SIZE[::-1] for face in padded)
 
 
+def test_pad_faces_never_adds_exact_copies(astronaut_face):
+    few = [faces.normalize(augment(astronaut_face, i)) for i in range(3)]
+    padded = faces.pad_faces(few, target=25)
+    assert padded[:3] == few or all(np.array_equal(a, b) for a, b in zip(padded[:3], few))
+    digests = {p.tobytes() for p in padded}
+    assert len(digests) == 25  # every sample is distinct
+
+
+def test_train_skips_duplicate_files(astronaut_face):
+    face = faces.normalize(augment(astronaut_face, 1))
+    for i in range(5):
+        faces.save_sample(1, face, i)  # five identical files
+    faces.save_sample(1, faces.normalize(augment(astronaut_face, 2)), 5)
+    assert faces.train() == 2
+
+
+def test_train_caps_samples_per_person(astronaut_face, cameraman_face, monkeypatch):
+    monkeypatch.setattr(faces, "MAX_TRAIN_SAMPLES", 10)
+    for i in range(40):
+        faces.save_sample(1, faces.normalize(augment(astronaut_face, i)), i)
+    for i in range(8):
+        faces.save_sample(2, faces.normalize(augment(cameraman_face, i)), i)
+    assert faces.train() == 10 + 8
+
+
+def test_sample_paths_sort_numerically(astronaut_face):
+    for i in (2, 11, 100, 9):
+        faces.save_sample(1, astronaut_face, i)
+    names = [p.name for p in faces.sample_paths(db.FACES / "1")]
+    assert names == ["02.jpg", "09.jpg", "11.jpg", "100.jpg"]
+
+
+def test_next_sample_index_never_overwrites_after_a_gap(astronaut_face):
+    for i in range(3):
+        faces.save_sample(1, astronaut_face, i)
+    (db.FACES / "1" / "00.jpg").unlink()  # gap at the start
+    assert faces.sample_count(1) == 2
+    assert faces.next_sample_index(1) == 3
+
+
 def test_find_existing_person_blocks_duplicate_face(astronaut_face, cameraman_face):
     person_id = db.add_person("Astronaut", "A1", "CSE")
     for i in range(20):

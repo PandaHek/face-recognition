@@ -116,6 +116,29 @@ def test_gallery_enroll_rejects_images_without_faces(client):
     assert db.list_people() == []
 
 
+def test_gallery_enroll_needs_three_photos_with_faces(client, astronaut_bgr):
+    photos = [jpeg_file(augment(astronaut_bgr, i), f"{i}.jpg") for i in range(2)]
+    res = client.post(
+        "/api/enroll/gallery",
+        data={"name": "Asha", "roll_number": "1", "branch": "CSE", "photos": photos},
+        content_type="multipart/form-data",
+    )
+    assert res.status_code == 400
+    assert "need at least 3" in res.get_json()["error"]
+
+
+def test_gallery_enroll_pads_without_copies(client, astronaut_bgr):
+    photos = [jpeg_file(augment(astronaut_bgr, i), f"{i}.jpg") for i in range(3)]
+    body = client.post(
+        "/api/enroll/gallery",
+        data={"name": "Asha", "roll_number": "1", "branch": "CSE", "photos": photos},
+        content_type="multipart/form-data",
+    ).get_json()
+    assert body["ok"] and body["unique"] == 3 and body["saved"] == faces.SAMPLES_PER_PERSON
+    # all 25 sample files differ, so training keeps every one
+    assert body["trained"] == faces.SAMPLES_PER_PERSON
+
+
 def test_delete_person_removes_photos_and_model(client, camera_frames):
     pid = enroll_camera(client, camera_frames).get_json()["person"]["id"]
     res = client.delete(f"/api/people/{pid}")
@@ -178,7 +201,13 @@ def test_cross_site_write_is_refused(client, camera_frames):
     assert db.list_people() == []
 
 
-@pytest.mark.parametrize("origin", ["null", "http://localhost.evil.example", "http://127.0.0.1.evil.example:5000"])
+@pytest.mark.parametrize("origin", [
+    "null",
+    "http://localhost.evil.example",
+    "http://127.0.0.1.evil.example:5000",
+    "http://localhost:8080",        # another local app on a different port
+    "file://",
+])
 def test_lookalike_or_null_origins_refused(client, origin):
     res = client.delete("/api/people/1", headers={"Origin": origin})
     assert res.status_code == 403

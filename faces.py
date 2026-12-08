@@ -1,3 +1,5 @@
+import hashlib
+
 import cv2
 import numpy as np
 
@@ -10,6 +12,10 @@ MATCH_THRESHOLD = 70
 # Live matching at 70 still works; false "already enrolled" needs a much closer score.
 DUPLICATE_THRESHOLD = 48
 SAMPLES_PER_PERSON = 25
+# LBPH predicts with the single nearest stored sample, so a person with many
+# more samples gets more chances to be "nearest" and wins borderline frames.
+# Training uses at most this many (the most recent) samples per person.
+MAX_TRAIN_SAMPLES = 30
 
 _cascade = cv2.CascadeClassifier(
     cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
@@ -54,15 +60,30 @@ def save_sample(person_id, face, index):
     cv2.imwrite(str(path), face)
 
 
+def sample_paths(folder):
+    """A person's sample files in capture order.
+
+    Sorted by the number in the file name, not alphabetically: "100.jpg"
+    must come after "11.jpg".
+    """
+    def key(path):
+        return (0, int(path.stem)) if path.stem.isdigit() else (1, path.stem)
+
+    return sorted(folder.glob("*.jpg"), key=key)
+
+
 def next_sample_index(person_id):
+    """One past the highest existing index, so a gap never overwrites a file."""
     folder = db.FACES / str(person_id)
     if not folder.exists():
         return 0
-    return len(list(folder.glob("*.jpg")))
+    numbers = [int(p.stem) for p in folder.glob("*.jpg") if p.stem.isdigit()]
+    return max(numbers) + 1 if numbers else 0
 
 
 def sample_count(person_id):
-    return next_sample_index(person_id)
+    folder = db.FACES / str(person_id)
+    return len(list(folder.glob("*.jpg"))) if folder.exists() else 0
 
 
 def largest_face(gray):
@@ -112,11 +133,11 @@ def _augment_face(face, seed):
 
 
 def pad_faces(faces_list, target=SAMPLES_PER_PERSON):
-    """Repeat/augment faces until we reach the training quota.
+    """Fill up to the training quota with lightly varied versions of the photos.
 
-    The originals are kept first. The next full cycle uses plain copies.
-    Anything after that gets a light brightness/rotation jitter so LBPH
-    sees a bit of variety instead of identical pixels.
+    The originals are kept first. Every extra sample is a jittered version
+    (small rotation, scale and brightness change), never an exact copy: a copy
+    adds no information, it only makes LBPH look more certain than it is.
     """
     if not faces_list:
         return []
@@ -127,11 +148,8 @@ def pad_faces(faces_list, target=SAMPLES_PER_PERSON):
     seed = 0
     while len(padded) < target:
         source = faces_list[len(padded) % len(faces_list)]
-        if len(padded) < 2 * len(faces_list):
-            padded.append(source.copy())
-        else:
-            padded.append(_augment_face(source, seed))
-            seed += 1
+        padded.append(_augment_face(source, seed))
+        seed += 1
     return padded
 
 
@@ -244,12 +262,22 @@ def train():
         if not folder.is_dir() or not folder.name.isdigit():
             continue
         person_id = int(folder.name)
-        for path in sorted(folder.glob("*.jpg")):
-            image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        seen = set()
+        person_samples = []
+        for path in sample_paths(folder):
+            data = path.read_bytes()
+            digest = hashlib.md5(data).hexdigest()
+            if digest in seen:  # exact duplicate file: no new information
+                continue
+            seen.add(digest)
+            image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
             if image is None:
                 continue
-            samples.append(cv2.resize(image, FACE_SIZE))
-            labels.append(person_id)
+            person_samples.append(cv2.resize(image, FACE_SIZE))
+        # Keep the most recent samples so everyone is represented equally.
+        person_samples = person_samples[-MAX_TRAIN_SAMPLES:]
+        samples.extend(person_samples)
+        labels.extend([person_id] * len(person_samples))
     if not samples:
         if db.MODEL.exists():
             db.MODEL.unlink()
