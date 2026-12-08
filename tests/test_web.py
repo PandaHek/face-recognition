@@ -189,6 +189,53 @@ def test_reset_clears_vote_history(client, camera_frames, astronaut_bgr):
     assert web_app._smoother.tracks == []
 
 
+# ---------- overview and attendance screens ----------
+
+def test_summary_counts_present_and_absent(client, camera_frames, astronaut_bgr):
+    enroll_camera(client, camera_frames)
+    db.add_person("Bob", "21CS002", "ECE")  # enrolled, never seen
+    for i in range(8):
+        client.post("/api/recognize/frame", json={"image": data_url(augment(astronaut_bgr, 700 + i))})
+    s = client.get("/api/summary").get_json()
+    assert s["enrolled"] == 2
+    assert [r["name"] for r in s["present"]] == ["Asha"]
+    assert [p["name"] for p in s["absent"]] == ["Bob"]
+    assert s["model_ready"] and s["threshold"] == faces.MATCH_THRESHOLD
+
+
+def test_attendance_for_a_past_date(client):
+    from datetime import datetime
+    import attendance
+    asha = {"id": 1, "name": "Asha", "roll_number": "21CS001", "branch": "CSE"}
+    db.add_person("Asha", "21CS001", "CSE")
+    db.add_person("Bob", "21CS002", "ECE")
+    attendance.mark(asha, datetime(2026, 12, 1, 9, 5))
+    body = client.get("/api/attendance?date=2026-12-01").get_json()
+    assert body["date"] == "2026-12-01"
+    assert [r["name"] for r in body["rows"]] == ["Asha"]
+    assert [p["name"] for p in body["absent"]] == ["Bob"]
+    assert "2026-12-01" in body["days"]
+    empty = client.get("/api/attendance?date=2026-11-30").get_json()
+    assert empty["rows"] == [] and len(empty["absent"]) == 2
+
+
+def test_attendance_bad_date(client):
+    assert client.get("/api/attendance?date=12/01/2026").status_code == 400
+    assert client.get("/api/attendance.csv?date=nope").status_code == 400
+
+
+def test_attendance_csv_download(client):
+    from datetime import datetime
+    import attendance
+    attendance.mark({"name": "Rao, Anjali", "roll_number": "7", "branch": "ECE"}, datetime(2026, 12, 1, 9, 0))
+    res = client.get("/api/attendance.csv?date=2026-12-01")
+    assert res.status_code == 200
+    assert res.mimetype == "text/csv"
+    assert 'filename="attendance-2026-12-01.csv"' in res.headers["Content-Disposition"]
+    lines = res.get_data(as_text=True).splitlines()
+    assert lines == ["roll_number,name,branch,time", '7,"Rao, Anjali",ECE,09:00:00']
+
+
 # ---------- safety ----------
 
 def test_cross_site_write_is_refused(client, camera_frames):

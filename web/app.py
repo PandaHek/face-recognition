@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import base64
+import csv
+import io
 import shutil
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import cv2
 import numpy as np
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -223,10 +226,66 @@ def api_strengthen_person(person_id):
     )
 
 
+def _requested_day():
+    """The ?date=YYYY-MM-DD query value as a datetime, today if missing.
+    Returns None for a malformed date."""
+    value = request.args.get("date")
+    if not value:
+        return datetime.now()
+    try:
+        return datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return None
+
+
 @app.get("/api/attendance")
 def api_attendance():
+    day = _requested_day()
+    if day is None:
+        return _json_error("Use a date like 2026-12-08.")
+    rows = attendance.read_day(day)
+    absent = attendance.absent(db.list_people(), rows)
+    return jsonify({
+        "ok": True,
+        "date": f"{day:%Y-%m-%d}",
+        "rows": rows,
+        "count": len(rows),
+        "absent": absent,
+        "days": [f"{d:%Y-%m-%d}" for d in attendance.days()],
+    })
+
+
+@app.get("/api/attendance.csv")
+def api_attendance_csv():
+    day = _requested_day()
+    if day is None:
+        return _json_error("Use a date like 2026-12-08.")
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=attendance.FIELDS)
+    writer.writeheader()
+    writer.writerows(attendance.read_day(day))
+    return Response(
+        out.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="attendance-{day:%Y-%m-%d}.csv"'},
+    )
+
+
+@app.get("/api/summary")
+def api_summary():
+    """Everything the Overview screen shows, in one request."""
+    people = db.list_people()
     rows = attendance.read_day()
-    return jsonify({"ok": True, "rows": rows, "count": len(rows)})
+    return jsonify({
+        "ok": True,
+        "date": f"{datetime.now():%Y-%m-%d}",
+        "enrolled": len(people),
+        "present": rows,
+        "absent": attendance.absent(people, rows),
+        "model_ready": faces.db.MODEL.exists(),
+        "threshold": faces.MATCH_THRESHOLD,
+        "max_samples": faces.MAX_TRAIN_SAMPLES,
+    })
 
 
 @app.post("/api/enroll/gallery")
