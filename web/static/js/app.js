@@ -1,6 +1,6 @@
 (() => {
   const TARGET_CAMERA = 25;
-  const MIN_GALLERY = 1;
+  const MIN_GALLERY = 3;
 
   const STRENGTHEN_BURST = 20;
   const state = {
@@ -28,15 +28,47 @@
     if (kind) el.classList.add(kind);
   }
 
-  function tickClock() {
-    const now = new Date();
-    $("#clock").textContent = now.toTimeString().slice(0, 8);
+  // The "Camera on" chip is shown only while a camera stream is actually open.
+  function setRec(live) {
+    $("#recPill").hidden = !live;
   }
 
-  function setRec(live) {
-    const pill = $("#recPill");
-    pill.classList.toggle("live", live);
-    pill.innerHTML = live ? "<i></i> REC" : "<i></i> REC";
+  function todayISO() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function prettyDate(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+      weekday: "long", day: "numeric", month: "long", year: "numeric",
+    });
+  }
+
+  // In-page confirmation dialog (instead of the browser's confirm()).
+  function askConfirm(title, text, yesLabel = "Remove") {
+    return new Promise((resolve) => {
+      const modal = $("#confirmModal");
+      $("#confirmTitle").textContent = title;
+      $("#confirmText").textContent = text;
+      $("#confirmYes").textContent = yesLabel;
+      modal.classList.remove("hidden");
+      $("#confirmNo").focus();
+      const done = (answer) => {
+        modal.classList.add("hidden");
+        $("#confirmYes").removeEventListener("click", yes);
+        $("#confirmNo").removeEventListener("click", no);
+        document.removeEventListener("keydown", esc);
+        resolve(answer);
+      };
+      const yes = () => done(true);
+      const no = () => done(false);
+      const esc = (e) => { if (e.key === "Escape") done(false); };
+      $("#confirmYes").addEventListener("click", yes);
+      $("#confirmNo").addEventListener("click", no);
+      document.addEventListener("keydown", esc);
+    });
   }
 
   async function api(url, options = {}) {
@@ -70,12 +102,38 @@
     showView("enroll");
   }
 
+  function personItems(people, emptyText) {
+    if (!people.length) return `<li class="empty">${escapeHtml(emptyText)}</li>`;
+    return people
+      .map(
+        (p) => `<li><span class="who">${escapeHtml(p.name)}</span>${
+          p.time ? `<span class="time">${escapeHtml(p.time)}</span>` : "<span></span>"
+        }<span class="meta">${escapeHtml(p.roll_number)} · ${escapeHtml(p.branch)}</span></li>`
+      )
+      .join("");
+  }
+
   async function refreshOverview() {
     try {
-      const data = await api("/api/people");
-      $("#overviewCount").textContent = String(data.people.length);
-    } catch {
-      $("#overviewCount").textContent = "0";
+      const data = await api("/api/summary");
+      const present = data.present.length;
+      const absent = data.absent.length;
+      $("#overviewDate").textContent = prettyDate(data.date);
+      $("#overviewCount").textContent = String(data.enrolled);
+      $("#overviewPresent").textContent = String(present);
+      $("#overviewAbsent").textContent = String(absent);
+      $("#overviewBar").style.width = data.enrolled ? `${(present / data.enrolled) * 100}%` : "0";
+      $("#overviewPresentList").innerHTML = personItems(
+        data.present, data.enrolled ? "Nobody yet. Start Take attendance." : "Enroll people first."
+      );
+      $("#overviewAbsentList").innerHTML = personItems(
+        data.absent, data.enrolled ? "Everyone is present." : "No one enrolled yet."
+      );
+      $("#overviewModel").textContent = data.model_ready
+        ? `Matching: LBPH, accept distance ≤ ${data.threshold}, up to ${data.max_samples} samples per person, CLAHE lighting correction.`
+        : "No trained model yet: enroll at least one person to start taking attendance.";
+    } catch (err) {
+      $("#overviewModel").textContent = err.message;
     }
   }
 
@@ -84,31 +142,42 @@
     try {
       const data = await api("/api/people");
       if (!data.people.length) {
-        table.innerHTML = `<div class="empty">no one enrolled yet</div>`;
+        table.innerHTML = `<p class="empty">No one is enrolled yet. Use "Enroll a person" to add someone.</p>`;
         return;
       }
       table.innerHTML = `
-        <div class="row head"><span>name</span><span>roll</span><span>branch</span><span>photos</span><span></span></div>
-        ${data.people
-          .map(
-            (p) => `
-          <div class="row">
-            <strong>${escapeHtml(p.name)}</strong>
-            <span class="mono">${escapeHtml(p.roll_number)}</span>
-            <span>${escapeHtml(p.branch)}</span>
-            <span class="mono">${p.samples}</span>
-            <div class="row-actions-cell">
-              <button class="strengthen" data-boost="${p.id}" data-name="${escapeHtml(p.name)}">STRENGTHEN</button>
-              <button class="danger" data-del="${p.id}">REMOVE</button>
-            </div>
-          </div>`
-          )
-          .join("")}
-      `;
+        <table>
+          <thead><tr><th>Name</th><th>Roll number</th><th class="hide-sm">Branch</th><th class="num">Samples</th><th><span class="hide-sm">Actions</span></th></tr></thead>
+          <tbody>
+          ${data.people
+            .map(
+              (p) => `
+            <tr>
+              <td class="name">${escapeHtml(p.name)}</td>
+              <td class="mono">${escapeHtml(p.roll_number)}</td>
+              <td class="hide-sm">${escapeHtml(p.branch)}</td>
+              <td class="num">${p.samples < 10 ? `<span class="pill low" title="Few samples: add photos">${p.samples}</span>` : p.samples}</td>
+              <td class="actions">
+                <button type="button" class="btn small" data-boost="${p.id}" data-name="${escapeHtml(p.name)}">Add photos</button>
+                <button type="button" class="btn small quiet-danger" data-del="${p.id}" data-name="${escapeHtml(p.name)}" data-samples="${p.samples}">Remove</button>
+              </td>
+            </tr>`
+            )
+            .join("")}
+          </tbody>
+        </table>`;
       table.querySelectorAll("[data-del]").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          if (!confirm("Remove this person?")) return;
-          await api(`/api/people/${btn.dataset.del}`, { method: "DELETE" });
+          const ok = await askConfirm(
+            `Remove ${btn.dataset.name}?`,
+            `This deletes their details and ${btn.dataset.samples} face samples from this computer and retrains the model. Their past attendance rows are kept. This can't be undone.`
+          );
+          if (!ok) return;
+          try {
+            await api(`/api/people/${btn.dataset.del}`, { method: "DELETE" });
+          } catch (err) {
+            table.insertAdjacentHTML("afterbegin", `<p class="empty status bad">${escapeHtml(err.message)}</p>`);
+          }
           loadPeople();
           refreshOverview();
         });
@@ -116,40 +185,51 @@
       table.querySelectorAll("[data-boost]").forEach((btn) => {
         btn.addEventListener("click", () =>
           openStrengthen(Number(btn.dataset.boost), btn.dataset.name).catch((err) =>
-            alert(err.message)
+            setMsg($("#strengthenMsg"), err.message, "bad")
           )
         );
       });
     } catch (err) {
-      table.innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+      table.innerHTML = `<p class="empty">${escapeHtml(err.message)}</p>`;
     }
   }
 
   async function loadAttendance() {
     const table = $("#attendanceTable");
+    const picker = $("#attDate");
+    if (!picker.value) picker.value = todayISO();
+    picker.max = todayISO();
+    const date = picker.value;
+    $("#attCsv").href = `/api/attendance.csv?date=${encodeURIComponent(date)}`;
     try {
-      const data = await api("/api/attendance");
+      const data = await api(`/api/attendance?date=${encodeURIComponent(date)}`);
+      $("#attTitle").textContent = `Present (${data.count}) · ${prettyDate(data.date)}`;
+      $("#attendanceAbsent").innerHTML = personItems(
+        data.absent, "Everyone enrolled was present."
+      );
       if (!data.rows.length) {
-        table.innerHTML = `<div class="empty">no attendance marked today</div>`;
+        table.innerHTML = `<p class="empty">No one was marked present on this day.</p>`;
         return;
       }
       table.innerHTML = `
-        <div class="row head"><span>time</span><span>roll</span><span>name</span><span>branch</span><span></span></div>
-        ${data.rows
-          .map(
-            (r) => `
-          <div class="row">
-            <span class="mono">${escapeHtml(r.time)}</span>
-            <span class="mono">${escapeHtml(r.roll_number)}</span>
-            <strong>${escapeHtml(r.name)}</strong>
-            <span>${escapeHtml(r.branch)}</span>
-            <span></span>
-          </div>`
-          )
-          .join("")}
-      `;
+        <table>
+          <thead><tr><th>Time</th><th>Name</th><th>Roll number</th><th class="hide-sm">Branch</th></tr></thead>
+          <tbody>
+          ${data.rows
+            .map(
+              (r) => `
+            <tr>
+              <td class="mono">${escapeHtml(r.time)}</td>
+              <td class="name">${escapeHtml(r.name)}</td>
+              <td class="mono">${escapeHtml(r.roll_number)}</td>
+              <td class="hide-sm">${escapeHtml(r.branch)}</td>
+            </tr>`
+            )
+            .join("")}
+          </tbody>
+        </table>`;
     } catch (err) {
-      table.innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+      table.innerHTML = `<p class="empty">${escapeHtml(err.message)}</p>`;
     }
   }
 
@@ -158,7 +238,8 @@
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;");
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
   }
 
   async function startEnrollCamera() {
@@ -172,7 +253,7 @@
     video.srcObject = stream;
     await video.play();
     $("#captureEnroll").disabled = false;
-    $("#enrollStatus").textContent = "camera ready · look at the lens";
+    $("#enrollStatus").textContent = "Camera ready: look at the camera";
     setRec(true);
   }
 
@@ -206,15 +287,17 @@
     }
     state.captureFrames = [];
     $("#captureEnroll").disabled = true;
-    $("#enrollStatus").textContent = "capturing… move your head slightly";
+    $("#enrollStatus").textContent = "Capturing: turn your head slightly";
     setMsg($("#enrollMsg"), "");
 
     for (let i = 0; i < TARGET_CAMERA; i++) {
       state.captureFrames.push(grabFrame(video));
       $("#captureCount").textContent = `${i + 1} / ${TARGET_CAMERA}`;
+      $("#captureBar").style.width = `${((i + 1) / TARGET_CAMERA) * 100}%`;
       await wait(120);
     }
     $("#enrollStatus").textContent = `${state.captureFrames.length} frames captured`;
+    setMsg($("#enrollMsg"), "Frames captured. Check the details, then press Enroll person.", "ok");
     $("#captureEnroll").disabled = false;
   }
 
@@ -230,7 +313,11 @@
         return `<figure><img src="${url}" alt="" /></figure>`;
       })
       .join("");
-    $("#galleryHint").textContent = `${state.galleryFiles.length} photos selected`;
+    const n = state.galleryFiles.length;
+    $("#galleryHint").textContent =
+      n < MIN_GALLERY
+        ? `${n} photo${n === 1 ? "" : "s"} selected · add at least ${MIN_GALLERY - n} more`
+        : `${n} photos selected`;
   }
 
   function addGalleryFiles(fileList) {
@@ -245,15 +332,24 @@
     const name = form.name.value.trim();
     const roll_number = form.roll_number.value.trim();
     const branch = form.branch.value.trim();
+    const missing = [form.name, form.roll_number, form.branch].filter((el) => !el.value.trim());
+    [form.name, form.roll_number, form.branch].forEach((el) =>
+      el.setAttribute("aria-invalid", String(missing.includes(el)))
+    );
+    if (missing.length) {
+      setMsg($("#enrollMsg"), "Fill in name, roll number and branch.", "bad");
+      missing[0].focus();
+      return;
+    }
     const btn = $("#enrollSubmit");
     btn.disabled = true;
-    setMsg($("#enrollMsg"), "enrolling…");
+    setMsg($("#enrollMsg"), "Enrolling… this takes a few seconds.");
 
     try {
       let data;
       if (state.mode === "gallery") {
         if (state.galleryFiles.length < MIN_GALLERY) {
-          throw new Error("Select at least one photo with a clear face.");
+          throw new Error(`Select at least ${MIN_GALLERY} different photos with a clear face.`);
         }
         const body = new FormData();
         body.append("name", name);
@@ -271,20 +367,21 @@
           body: JSON.stringify({ name, roll_number, branch, frames: state.captureFrames }),
         });
       }
-      const dup = data.duplicated
-        ? ` · ${data.unique} unique + ${data.duplicated} filled`
+      const extra = data.duplicated
+        ? ` (${data.unique} photos + ${data.duplicated} varied copies)`
         : "";
       setMsg(
         $("#enrollMsg"),
-        `enrolled ${data.person.name} · ${data.saved} samples${dup} · model ${data.trained}`,
+        `Enrolled ${data.person.name} with ${data.saved} samples${extra}.`,
         "ok"
       );
       form.reset();
       state.galleryFiles = [];
       state.captureFrames = [];
       $("#galleryThumbs").innerHTML = "";
-      $("#galleryHint").textContent = "0 photos selected";
+      renderGalleryThumbs();
       $("#captureCount").textContent = `0 / ${TARGET_CAMERA}`;
+      $("#captureBar").style.width = "0";
       refreshOverview();
     } catch (err) {
       setMsg($("#enrollMsg"), err.message, "bad");
@@ -486,7 +583,11 @@
     state.identifyBusy = true;
     try {
       // Smaller frame = faster upload + faster server detect.
-      const canvas = grabVideoFrame(video, true);
+      // Send the frame UNMIRRORED: enrollment samples are unmirrored, and LBP
+      // codes change when an image is flipped (a mirrored face scored a median
+      // distance of ~52 instead of ~34 on real samples), so matching must see
+      // the same orientation. Only the on-screen preview is mirrored.
+      const canvas = grabVideoFrame(video, false);
       const small = document.createElement("canvas");
       const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
       small.width = Math.max(1, Math.round(canvas.width * scale));
@@ -500,7 +601,11 @@
           include_image: false,
         }),
       });
-      state.identities = data.matches || [];
+      // Server boxes are in camera (unmirrored) space; the preview is
+      // CSS-mirrored, so flip x to line the boxes up with the face on screen.
+      state.identities = (data.matches || []).map((m) =>
+        m.box ? { ...m, box: { ...m.box, x: 1 - m.box.x - m.box.w } } : m
+      );
       // If browser face detection is unavailable, drive tracks from server boxes.
       const local = await detectLocalBoxes(video);
       if (local === null) {
@@ -510,9 +615,9 @@
       }
       assignIdentities(state.tracks, state.identities);
       const names = state.identities.map((m) => m.name || "Unknown").join(" · ");
-      $("#recognizeStatus").textContent = names || "tracking…";
+      $("#recognizeStatus").textContent = names || "Looking for faces…";
       if (data.marked?.length) {
-        setMsg($("#recognizeMsg"), `marked present: ${data.marked.join(", ")}`, "ok");
+        setMsg($("#recognizeMsg"), `Marked present: ${data.marked.join(", ")}`, "ok");
       }
     } catch (err) {
       setMsg($("#recognizeMsg"), err.message, "bad");
@@ -524,6 +629,8 @@
   async function startRecognize() {
     stopRecognize();
     await ensureFaceDetector();
+    // Start each session with a fresh vote history on the server.
+    await api("/api/recognize/reset", { method: "POST" });
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
@@ -537,7 +644,7 @@
     await video.play();
     $("#startRecognize").disabled = true;
     $("#stopRecognize").disabled = false;
-    $("#recognizeStatus").textContent = "tracking…";
+    $("#recognizeStatus").textContent = "Looking for faces…";
     setRec(true);
 
     const tick = async () => {
@@ -580,7 +687,7 @@
     clearFaceOverlays();
     $("#startRecognize").disabled = false;
     $("#stopRecognize").disabled = true;
-    $("#recognizeStatus").textContent = "stopped";
+    $("#recognizeStatus").textContent = "Camera off";
     if (!state.enrollStream) setRec(false);
   }
 
@@ -599,7 +706,8 @@
     const video = $("#strengthenVideo");
     video.srcObject = stream;
     await video.play();
-    $("#strengthenStatus").textContent = "look at the camera · then capture burst";
+    $("#strengthenStatus").textContent = "Look at the camera, then press Capture";
+    setRec(true);
   }
 
   function closeStrengthen() {
@@ -611,6 +719,7 @@
     if (video) video.srcObject = null;
     state.strengthenPersonId = null;
     $("#strengthenModal")?.classList.add("hidden");
+    if (!state.enrollStream && !state.recognizeStream) setRec(false);
   }
 
   async function captureStrengthenBurst() {
@@ -621,12 +730,13 @@
     }
     const btn = $("#strengthenCapture");
     btn.disabled = true;
-    setMsg($("#strengthenMsg"), "capturing…");
+    setMsg($("#strengthenMsg"), "Capturing…");
     const frames = [];
     for (let i = 0; i < STRENGTHEN_BURST; i++) {
-      frames.push(grabVideoFrame(video, true).toDataURL("image/jpeg", 0.85));
+      // Unmirrored, to match enrollment and recognition orientation.
+      frames.push(grabVideoFrame(video, false).toDataURL("image/jpeg", 0.85));
       $("#strengthenCount").textContent = `${i + 1} / ${STRENGTHEN_BURST}`;
-      $("#strengthenStatus").textContent = "capturing · move your head slightly";
+      $("#strengthenStatus").textContent = "Capturing: turn your head slightly";
       await wait(90);
     }
     try {
@@ -637,7 +747,7 @@
       });
       setMsg(
         $("#strengthenMsg"),
-        `added ${data.added} samples · now ${data.person.samples} photos · model ${data.trained}`,
+        `Added ${data.added} samples. ${data.person.samples} stored in total.`,
         "ok"
       );
       loadPeople();
@@ -651,10 +761,7 @@
   function wire() {
     $$(".nav-item").forEach((btn) => btn.addEventListener("click", () => showView(btn.dataset.view)));
     $$("[data-go]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        showView(btn.dataset.go);
-        $$(".mod").forEach((m) => m.classList.toggle("active", m.dataset.go === btn.dataset.go));
-      })
+      btn.addEventListener("click", () => showView(btn.dataset.go))
     );
     $$("[data-mode]").forEach((btn) => {
       if (btn.disabled) return;
@@ -662,15 +769,10 @@
     });
 
     $("#themeToggle")?.addEventListener("click", () => {
-      document.body.classList.toggle("dark");
+      const dark = document.documentElement.classList.toggle("dark");
+      try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch {}
     });
-    $("#exitBtn")?.addEventListener("click", () => {
-      stopRecognize();
-      stopEnrollCamera();
-      showView("overview");
-      setMsg($("#recognizeMsg"), "");
-      setMsg($("#enrollMsg"), "");
-    });
+    $("#attDate").addEventListener("change", loadAttendance);
 
     $("#startEnrollCam").addEventListener("click", () =>
       startEnrollCamera().catch((err) => setMsg($("#enrollMsg"), err.message, "bad"))
@@ -706,9 +808,11 @@
       captureStrengthenBurst().catch((err) => setMsg($("#strengthenMsg"), err.message, "bad"))
     );
 
-    tickClock();
-    setInterval(tickClock, 1000);
     refreshOverview();
+    // Keep the Overview counts fresh while recognition runs in another tab.
+    setInterval(() => {
+      if ($("#view-overview").classList.contains("active")) refreshOverview();
+    }, 15000);
   }
 
   wire();

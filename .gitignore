@@ -2,3 +2,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 pytest-cache-files-*/
+
+# Personal data: face photos, names, attendance and the trained model.
+# Never commit these (biometric data).
+data/

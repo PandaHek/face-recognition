@@ -20,6 +20,26 @@ def read_day(day=None):
         return list(csv.DictReader(f))
 
 
+def days():
+    """Dates (newest first) that have an attendance file."""
+    folder = db.DATA / "attendance"
+    if not folder.exists():
+        return []
+    found = []
+    for path in folder.glob("*.csv"):
+        try:
+            found.append(datetime.strptime(path.stem, "%Y-%m-%d").date())
+        except ValueError:
+            continue
+    return sorted(found, reverse=True)
+
+
+def absent(people, rows):
+    """Enrolled people who have no row in `rows` (matched by roll number)."""
+    present = {row["roll_number"] for row in rows}
+    return [p for p in people if p["roll_number"] not in present]
+
+
 def mark(person, now=None):
     """Record the person as present today. Returns True if newly marked,
     False if they were already marked earlier today."""

@@ -6,7 +6,7 @@ A small local face recognition app. Enroll people from a **webcam** or **gallery
 
 - **Web UI** at `http://127.0.0.1:5000` — enroll by camera or gallery, recognize live, manage people and attendance
 - **Enroll by camera:** captures about 25 face frames from the webcam and retrains the model
-- **Enroll by gallery:** upload a few clear face photos of one person; copies are padded up to 25 training samples
+- **Enroll by gallery:** upload at least 3 clear face photos of one person; they are topped up to 25 samples with slightly varied (rotated / re-lit) versions, never exact copies
 - **Recognize** live: every detected face gets a box with the person's details, or **Unknown**
 - **Stable labels:** a majority vote over the last 7 frames stops names flickering
 - **Attendance:** each recognised person is logged to a daily CSV, once per day
@@ -27,7 +27,7 @@ A small local face recognition app. Enroll people from a **webcam** or **gallery
 | Stage | Technique | Where |
 |-------|-----------|-------|
 | Face detection | OpenCV Haar cascade (`haarcascade_frontalface_default.xml`), faces ≥ 80×80 px | `faces.detect_faces` |
-| Preprocessing | Crop → resize to 200×200 → **CLAHE** (local contrast equalization per 8×8 tile, which corrects one-sided shadows) | `faces.crop_face`, `faces.normalize` |
+| Preprocessing | Crop → resize to 200×200 → **CLAHE** (local contrast equalization over an 8×8 grid of tiles, about 25×25 px each, which corrects one-sided shadows) | `faces.crop_face`, `faces.normalize` |
 | Recognition | **LBPH** (Local Binary Patterns Histograms) from `opencv-contrib` | `faces.train`, `faces.identify` |
 | Decision | LBPH returns a *distance* (lower = closer). Above `MATCH_THRESHOLD = 70` the face is "Unknown" | `faces.identify` |
 | Smoothing | Tracks each face by position across frames and shows a label only when it wins a strict majority of the last 7 frames | `smoothing.py` |
@@ -75,10 +75,17 @@ python run_web.py
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
-- **Enroll → Camera:** start camera, capture samples, submit name / roll / branch
-- **Enroll → Gallery:** drop or pick a few clear face photos of the same person (even 3 is enough; extras are duplicated to fill 25 samples)
-- **Recognize:** start the live feed; confirmed matches are written to today's attendance file
-- Roll numbers must be unique. To re-enroll someone, remove them first from **People**
+| Screen | What it does |
+|--------|--------------|
+| **Overview** | Today's enrolled / present / not-seen counts and both lists |
+| **Take attendance** | Live camera recognition; a person is marked present once a 7-frame vote confirms them |
+| **Enroll** | Step 1 details, step 2 samples: **Camera** (25 frames, ~3 s) or **Upload photos** (3 or more) |
+| **People** | Everyone enrolled, sample counts, **Add photos** to improve recognition, **Remove** (with confirmation) |
+| **Attendance** | Any day's present and absent lists, **Download CSV** |
+
+- Roll numbers must be unique, and the same face can't be enrolled twice under different roll numbers.
+- The server only answers requests from this computer (`127.0.0.1` / `localhost`) and refuses requests sent by other websites.
+- Light and dark themes; the layout adapts to narrow windows.
 
 ## Usage (optional CLI)
 
@@ -98,6 +105,8 @@ All tuning values are constants at the top of `faces.py`:
 | `MATCH_THRESHOLD` | `70` | Lower means stricter, with more "Unknown" results. Higher means more lenient, with more risk of mislabelling a stranger. |
 | `SAMPLES_PER_PERSON` | `25` | More samples improve robustness to pose and lighting, but enrollment takes longer. |
 | `FACE_SIZE` | `200×200` | Size of the normalized face crop. |
+| `MAX_TRAIN_SAMPLES` | `30` | Most recent distinct samples per person used for training, so one person with many photos can't dominate the nearest-neighbour vote. |
+| `DUPLICATE_THRESHOLD` | `48` | Stricter distance used to block enrolling an already-enrolled face. |
 | `smoothing.WINDOW` | `7` | Frames per vote. A larger value gives steadier labels but slower reactions and slower attendance marking. |
 | `smoothing.MAX_MISSED` | `5` | Frames a face can disappear before its history is forgotten. |
 
@@ -110,7 +119,7 @@ pip install -r requirements-dev.txt
 python -m pytest -rx
 ```
 
-Current result: **67 passed**.
+Current result: **110 passed** (including 35 web API tests in `tests/test_web.py` using Flask's test client).
 
 | Area | What is covered |
 |------|-----------------|
@@ -133,7 +142,10 @@ Distances observed in testing: the same face under new pose and lighting scored 
 2. **Unpinned dependencies:** `opencv-contrib-python>=4.10` currently installs OpenCV 5.x, which works. Pin a version if you need reproducible lab machines.
 3. **Upgrading from the original version:** preprocessing changed from `equalizeHist` to CLAHE, so photos saved by the old version don't match live faces exactly. Remove and re-enroll people who were enrolled before this change.
 
-Fixed: Ctrl+C during enrollment used to leave a half-enrolled person, and a non-numeric folder in `data/faces/` used to break training. Both are now covered by tests.
+4. **Personal data stays local.** `data/` (face photos, names, attendance, model) is git-ignored. Earlier commits did include it, so it remains in the repository history until that history is rewritten or the repository is made private.
+5. **Enrolled before the mirror fix?** The web UI used to send mirrored frames for recognition and for "Add photos". Recognition now uses the same orientation as enrollment; photos added with the old "Strengthen" button are stored mirrored, so re-enroll anyone who relied on it heavily.
+
+Fixed: the web UI matched mirrored frames against unmirrored samples (median distance about 52 instead of 34 on real samples). Ctrl+C during enrollment used to leave a half-enrolled person, and a non-numeric folder in `data/faces/` used to break training. Both are now covered by tests.
 
 ## Limitations
 

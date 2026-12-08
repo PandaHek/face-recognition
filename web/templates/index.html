@@ -3,280 +3,247 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Face One — Local Lab</title>
+  <title>Face One · Attendance</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ asset_v }}" />
+  <script>
+    try { if (localStorage.getItem("theme") === "dark") document.documentElement.classList.add("dark"); } catch {}
+  </script>
 </head>
 <body>
-  <div class="page">
-    <div class="frame">
-      <header class="status">
-        <div class="status-left">
-          <span class="rec" id="recPill"><i></i> REC</span>
-          <span class="mono" id="clock">00:00:00</span>
-        </div>
-        <div class="status-right">
-          <button type="button" class="icon-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">
-            <span class="sun"></span>
-          </button>
-          <button type="button" class="exit-btn" id="exitBtn">EXIT</button>
-        </div>
-      </header>
-
-      <div class="layout">
-        <aside class="rail">
-          <div class="brand-block">
-            <div class="cross">+</div>
-            <div class="barcode" aria-hidden="true"></div>
-            <p class="mono sn">S/N FR-001-026</p>
-          </div>
-          <nav class="nav">
-            <button class="nav-item active" data-view="overview">OVERVIEW</button>
-            <button class="nav-item" data-view="enroll">ENROLL</button>
-            <button class="nav-item" data-view="recognize">RECOGNIZE</button>
-            <button class="nav-item" data-view="people">PEOPLE</button>
-            <button class="nav-item" data-view="attendance">ATTENDANCE</button>
-          </nav>
-          <p class="mono rail-note">LOCAL · OFFLINE<br />LBPH ENGINE</p>
-        </aside>
-
-        <section class="stage-wrap">
-          <!-- OVERVIEW -->
-          <div class="view active" id="view-overview">
-            <div class="product-stage brackets">
-              <div class="product-glow"></div>
-              <div class="cam-unit">
-                <div class="cam-ring">
-                  <div class="cam-lens">
-                    <span class="mono lens-label">FR-1</span>
-                  </div>
-                </div>
-                <div class="cam-base">
-                  <span class="mono">FACE ONE</span>
-                  <strong id="overviewCount">0</strong>
-                  <span class="mono">ENROLLED</span>
-                </div>
-              </div>
-              <div class="corner tl"></div><div class="corner tr"></div>
-              <div class="corner bl"></div><div class="corner br"></div>
-            </div>
-            <div class="title-block">
-              <h1>Face One</h1>
-              <p>Local face recognition for your lab demo. Enroll from camera or gallery photos, then match live — names and roll numbers stay on this machine.</p>
-            </div>
-          </div>
-
-          <!-- ENROLL -->
-          <div class="view" id="view-enroll">
-            <div class="view-title">
-              <h2>ENROLL</h2>
-              <p>Add one person with camera samples or multiple gallery photos.</p>
-            </div>
-            <form id="enrollForm" class="work-panel brackets">
-              <div class="fields">
-                <label><span>NAME</span><input name="name" required placeholder="Full name" /></label>
-                <label><span>ROLL NUMBER</span><input name="roll_number" required placeholder="1RV23CS001" /></label>
-                <label><span>BRANCH</span><input name="branch" required placeholder="CSE" /></label>
-              </div>
-
-              <div class="mode-panel active" id="mode-camera">
-                <div class="feed">
-                  <video id="enrollVideo" playsinline autoplay muted></video>
-                  <canvas id="enrollCanvas" hidden></canvas>
-                  <div class="feed-tag mono" id="enrollStatus">CAMERA OFF</div>
-                </div>
-                <div class="row-actions">
-                  <button type="button" class="btn ghost" id="startEnrollCam">START CAMERA</button>
-                  <button type="button" class="btn" id="captureEnroll" disabled>CAPTURE SAMPLES</button>
-                  <span class="mono" id="captureCount">0 / 25</span>
-                </div>
-              </div>
-
-              <div class="mode-panel" id="mode-gallery">
-                <label class="dropzone" id="dropzone">
-                  <input type="file" id="galleryInput" accept="image/*" multiple hidden />
-                  <strong>DROP PHOTOS HERE</strong>
-                  <span>or click to choose · a few clear face photos is enough (copies fill the quota)</span>
-                </label>
-                <div class="thumbs" id="galleryThumbs"></div>
-                <p class="mono hint" id="galleryHint">0 PHOTOS SELECTED</p>
-              </div>
-
-              <div class="row-actions end">
-                <p class="mono status" id="enrollMsg"></p>
-                <button type="submit" class="btn primary" id="enrollSubmit">+ ENROLL PERSON</button>
-              </div>
-              <div class="corner tl"></div><div class="corner tr"></div>
-              <div class="corner bl"></div><div class="corner br"></div>
-            </form>
-          </div>
-
-          <!-- RECOGNIZE -->
-          <div class="view" id="view-recognize">
-            <div class="view-title">
-              <h2>RECOGNIZE</h2>
-              <p>Live match against the local database.</p>
-            </div>
-            <div class="work-panel brackets">
-              <div class="feed tall live" id="recognizeFeed">
-                <video id="recognizeVideo" class="mirror" playsinline autoplay muted></video>
-                <img id="recognizeOut" alt="" hidden />
-                <div class="face-overlays" id="faceOverlays" aria-hidden="true"></div>
-                <div class="feed-tag mono" id="recognizeStatus">PRESS START</div>
-              </div>
-              <div class="row-actions">
-                <button type="button" class="btn primary" id="startRecognize">START</button>
-                <button type="button" class="btn ghost" id="stopRecognize" disabled>STOP</button>
-                <span class="mono status" id="recognizeMsg"></span>
-              </div>
-              <div class="corner tl"></div><div class="corner tr"></div>
-              <div class="corner bl"></div><div class="corner br"></div>
-            </div>
-          </div>
-
-          <!-- PEOPLE -->
-          <div class="view" id="view-people">
-            <div class="view-title">
-              <h2>PEOPLE</h2>
-              <p>Everyone stored in the local database.</p>
-            </div>
-            <div class="work-panel brackets">
-              <div class="table" id="peopleTable"></div>
-              <div class="corner tl"></div><div class="corner tr"></div>
-              <div class="corner bl"></div><div class="corner br"></div>
-            </div>
-          </div>
-
-          <!-- ATTENDANCE -->
-          <div class="view" id="view-attendance">
-            <div class="view-title">
-              <h2>ATTENDANCE</h2>
-              <p>Confirmed matches logged once per person per day.</p>
-            </div>
-            <div class="work-panel brackets">
-              <div class="table" id="attendanceTable"></div>
-              <div class="corner tl"></div><div class="corner tr"></div>
-              <div class="corner bl"></div><div class="corner br"></div>
-            </div>
-          </div>
-        </section>
-
-        <aside class="sidepanel" id="sidepanel">
-          <div class="panel-block">
-            <p class="panel-label">SELECT MODE</p>
-            <div class="swatches" id="modeSwatches">
-              <button type="button" class="swatch camera active" data-mode="camera" title="Camera"></button>
-              <button type="button" class="swatch gallery" data-mode="gallery" title="Gallery"></button>
-              <button type="button" class="swatch muted" disabled title="Reserved"></button>
-            </div>
-          </div>
-
-          <div class="panel-block">
-            <p class="panel-label">SELECT MODULE</p>
-            <div class="modules">
-              <button type="button" class="mod active" data-go="enroll" title="Enroll">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-              <button type="button" class="mod" data-go="recognize" title="Recognize">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 4H5v3M16 4h3v3M8 20H5v-3M16 20h3v-3"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-              <button type="button" class="mod" data-go="people" title="People">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3"/><path d="M5 19c1.5-3 4-4.5 7-4.5S17.5 16 19 19"/></svg>
-              </button>
-            </div>
-          </div>
-
-          <div class="panel-block">
-            <p class="panel-label">INPUT TYPE</p>
-            <div class="mounts">
-              <button type="button" class="mount active" data-mode="camera">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/></svg>
-                <span>CAM</span>
-              </button>
-              <button type="button" class="mount" data-mode="gallery">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="m4 15 4-4 3 3 4-5 5 6"/></svg>
-                <span>GALLERY</span>
-              </button>
-            </div>
-          </div>
-
-          <button type="button" class="cart-btn" data-go="enroll">+ ENROLL PERSON</button>
-
-          <div class="panel-meta mono">
-            <div>THRESH 70</div>
-            <div>SAMPLES 25</div>
-            <div>CLAHE ON</div>
-          </div>
-        </aside>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="11" r="3.2"/><path d="M7 18c1.2-2.2 3-3.2 5-3.2s3.8 1 5 3.2"/></svg>
+      </span>
+      <div>
+        <strong>Face One</strong>
+        <span>Local face attendance · runs offline on this computer</span>
       </div>
-
-      <footer class="features">
-        <div class="feature">
-          <div class="ficon">
-            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="10"/><circle cx="24" cy="24" r="4"/><path d="M24 8v4M24 36v4M8 24h4M36 24h4"/></svg>
-          </div>
-          <div>
-            <strong>HAAR DETECT</strong>
-            <p>Finds faces in each frame before matching.</p>
-          </div>
-        </div>
-        <div class="feature">
-          <div class="ficon">
-            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 30c4-8 8-12 14-12s10 4 14 12"/><circle cx="24" cy="18" r="5"/></svg>
-          </div>
-          <div>
-            <strong>LBPH MATCH</strong>
-            <p>Classical texture patterns, no cloud model.</p>
-          </div>
-        </div>
-        <div class="feature">
-          <div class="ficon">
-            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="12" y="10" width="24" height="28" rx="2"/><path d="M18 18h12M18 24h12M18 30h8"/></svg>
-          </div>
-          <div>
-            <strong>GALLERY IN</strong>
-            <p>Enroll with multiple photos of one person.</p>
-          </div>
-        </div>
-        <div class="feature">
-          <div class="ficon">
-            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 24h32M24 8v32"/><circle cx="24" cy="24" r="12"/></svg>
-          </div>
-          <div>
-            <strong>ATTENDANCE</strong>
-            <p>Logs a confirmed match once per day.</p>
-          </div>
-        </div>
-      </footer>
     </div>
+    <div class="topbar-right">
+      <span class="cam-chip" id="recPill" hidden><i></i> Camera on</span>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="Switch light or dark theme" title="Light / dark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="nav" aria-label="Sections">
+      <button class="nav-item active" data-view="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+        Overview
+      </button>
+      <button class="nav-item" data-view="recognize">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="12" r="3.5"/></svg>
+        Take attendance
+      </button>
+      <button class="nav-item" data-view="enroll">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c1.3-3.3 3.6-5 6.5-5 1.6 0 3 .5 4.1 1.5M18 14v6M15 17h6"/></svg>
+        Enroll
+      </button>
+      <button class="nav-item" data-view="people">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c1.2-3 3.3-4.5 6-4.5s4.8 1.5 6 4.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.2c2.2.2 3.7 1.6 4.5 4.3"/></svg>
+        People
+      </button>
+      <button class="nav-item" data-view="attendance">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 2.5v4M16 2.5v4M8 14l2.5 2.5L16 12"/></svg>
+        Attendance
+      </button>
+    </nav>
+
+    <main class="main">
+      <!-- OVERVIEW -->
+      <section class="view active" id="view-overview" aria-labelledby="h-overview">
+        <div class="view-head">
+          <div>
+            <h1 id="h-overview">Today</h1>
+            <p class="sub" id="overviewDate">&nbsp;</p>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn" data-go="enroll">Enroll a person</button>
+            <button type="button" class="btn primary" data-go="recognize">Take attendance</button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><span>Enrolled</span><b id="overviewCount">0</b></div>
+          <div class="stat ok"><span>Present today</span><b id="overviewPresent">0</b></div>
+          <div class="stat warn"><span>Not seen yet</span><b id="overviewAbsent">0</b></div>
+        </div>
+        <div class="progress" aria-hidden="true"><i id="overviewBar"></i></div>
+
+        <div class="cols">
+          <div class="card">
+            <h2>Present today</h2>
+            <ul class="list" id="overviewPresentList"></ul>
+          </div>
+          <div class="card">
+            <h2>Not seen yet</h2>
+            <ul class="list" id="overviewAbsentList"></ul>
+          </div>
+        </div>
+        <p class="footnote" id="overviewModel">&nbsp;</p>
+      </section>
+
+      <!-- RECOGNIZE -->
+      <section class="view" id="view-recognize" aria-labelledby="h-recognize">
+        <div class="view-head">
+          <div>
+            <h1 id="h-recognize">Take attendance</h1>
+            <p class="sub">Start the camera. A person is marked present after about a second of steady recognition.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row-actions top">
+            <button type="button" class="btn primary" id="startRecognize">Start camera</button>
+            <button type="button" class="btn" id="stopRecognize" disabled>Stop</button>
+            <span class="status" id="recognizeMsg" role="status"></span>
+          </div>
+          <div class="feed tall live" id="recognizeFeed">
+            <video id="recognizeVideo" class="mirror" playsinline autoplay muted></video>
+            <img id="recognizeOut" alt="" hidden />
+            <div class="face-overlays" id="faceOverlays" aria-hidden="true"></div>
+            <div class="feed-tag" id="recognizeStatus">Camera off</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ENROLL -->
+      <section class="view" id="view-enroll" aria-labelledby="h-enroll">
+        <div class="view-head">
+          <div>
+            <h1 id="h-enroll">Enroll a person</h1>
+            <p class="sub">Add their details, then capture their face with the camera or upload photos.</p>
+          </div>
+        </div>
+        <form id="enrollForm" class="card steps" novalidate>
+          <div class="step">
+            <h2><span class="step-num">1</span>Details</h2>
+            <div class="fields">
+              <label for="f-name">Full name<input id="f-name" name="name" required autocomplete="off" placeholder="e.g. Asha Rao" /></label>
+              <label for="f-roll">Roll number<input id="f-roll" name="roll_number" required autocomplete="off" placeholder="e.g. 1RV23CS001" /></label>
+              <label for="f-branch">Branch<input id="f-branch" name="branch" required autocomplete="off" placeholder="e.g. CSE" /></label>
+            </div>
+          </div>
+
+          <div class="step">
+            <h2><span class="step-num">2</span>Face samples</h2>
+            <div class="tabs" role="tablist" aria-label="Sample source">
+              <button type="button" class="tab active" data-mode="camera" role="tab">Camera</button>
+              <button type="button" class="tab" data-mode="gallery" role="tab">Upload photos</button>
+            </div>
+
+            <div class="mode-panel active" id="mode-camera">
+              <div class="feed">
+                <video id="enrollVideo" playsinline autoplay muted></video>
+                <canvas id="enrollCanvas" hidden></canvas>
+                <div class="feed-tag" id="enrollStatus">Camera off</div>
+              </div>
+              <p class="hint">Look at the camera and turn your head a little while it captures 25 frames (about 3 seconds). Only one face should be in view.</p>
+              <div class="row-actions">
+                <button type="button" class="btn" id="startEnrollCam">Start camera</button>
+                <button type="button" class="btn primary" id="captureEnroll" disabled>Capture 25 frames</button>
+                <div class="meter" aria-hidden="true"><i id="captureBar"></i></div>
+                <span class="mono" id="captureCount">0 / 25</span>
+              </div>
+            </div>
+
+            <div class="mode-panel" id="mode-gallery">
+              <label class="dropzone" id="dropzone">
+                <input type="file" id="galleryInput" accept="image/*" multiple hidden />
+                <strong>Drop photos here, or click to choose</strong>
+                <span>At least 3 different, clear photos of the same person, facing the camera.</span>
+              </label>
+              <div class="thumbs" id="galleryThumbs"></div>
+              <p class="hint" id="galleryHint">0 photos selected</p>
+            </div>
+          </div>
+
+          <div class="step submit-row">
+            <p class="status" id="enrollMsg" role="status"></p>
+            <button type="submit" class="btn primary" id="enrollSubmit">Enroll person</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- PEOPLE -->
+      <section class="view" id="view-people" aria-labelledby="h-people">
+        <div class="view-head">
+          <div>
+            <h1 id="h-people">People</h1>
+            <p class="sub">Everyone enrolled on this computer. "Add photos" captures more samples to improve recognition.</p>
+          </div>
+          <div class="head-actions"><button type="button" class="btn primary" data-go="enroll">Enroll a person</button></div>
+        </div>
+        <div class="card flush">
+          <div class="table-wrap" id="peopleTable"></div>
+        </div>
+      </section>
+
+      <!-- ATTENDANCE -->
+      <section class="view" id="view-attendance" aria-labelledby="h-attendance">
+        <div class="view-head">
+          <div>
+            <h1 id="h-attendance">Attendance</h1>
+            <p class="sub">One entry per person per day.</p>
+          </div>
+          <div class="head-actions">
+            <label class="date-pick" for="attDate">Date <input type="date" id="attDate" /></label>
+            <a class="btn" id="attCsv" href="/api/attendance.csv" download>Download CSV</a>
+          </div>
+        </div>
+        <div class="cols wide-left">
+          <div class="card flush">
+            <h2 class="card-title" id="attTitle">Present</h2>
+            <div class="table-wrap" id="attendanceTable"></div>
+          </div>
+          <div class="card">
+            <h2>Absent</h2>
+            <ul class="list" id="attendanceAbsent"></ul>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
 
-  <div class="modal hidden" id="strengthenModal" role="dialog" aria-modal="true">
-    <div class="modal-card brackets">
+  <div class="modal hidden" id="strengthenModal" role="dialog" aria-modal="true" aria-labelledby="strengthenTitle">
+    <div class="modal-card">
       <div class="modal-head">
         <div>
-          <p class="mono">STRENGTHEN</p>
-          <h3 id="strengthenTitle">Person</h3>
+          <p class="sub">Add photos for</p>
+          <h2 id="strengthenTitle">Person</h2>
         </div>
-        <button type="button" class="exit-btn" id="strengthenClose">CLOSE</button>
+        <button type="button" class="icon-btn" id="strengthenClose" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
       </div>
       <div class="feed modal-feed">
         <video id="strengthenVideo" class="mirror" playsinline autoplay muted></video>
-        <div class="feed-tag mono" id="strengthenStatus">CAMERA OFF</div>
+        <div class="feed-tag" id="strengthenStatus">Camera off</div>
       </div>
       <canvas id="strengthenCanvas" hidden></canvas>
-      <div class="row-actions end">
+      <div class="row-actions">
         <span class="mono" id="strengthenCount">0 / 20</span>
-        <div class="row-actions">
-          <button type="button" class="btn ghost" id="strengthenCancel">CANCEL</button>
-          <button type="button" class="btn primary" id="strengthenCapture">CAPTURE BURST</button>
-        </div>
+        <span class="grow"></span>
+        <button type="button" class="btn" id="strengthenCancel">Cancel</button>
+        <button type="button" class="btn primary" id="strengthenCapture">Capture 20 frames</button>
       </div>
-      <p class="mono status" id="strengthenMsg"></p>
-      <div class="corner tl"></div><div class="corner tr"></div>
-      <div class="corner bl"></div><div class="corner br"></div>
+      <p class="status" id="strengthenMsg" role="status"></p>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-card small">
+      <h2 id="confirmTitle">Remove person?</h2>
+      <p id="confirmText"></p>
+      <div class="row-actions end">
+        <button type="button" class="btn" id="confirmNo">Cancel</button>
+        <button type="button" class="btn danger" id="confirmYes">Remove</button>
+      </div>
     </div>
   </div>
 
