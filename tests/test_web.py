@@ -178,6 +178,28 @@ def test_cross_site_write_is_refused(client, camera_frames):
     assert db.list_people() == []
 
 
+@pytest.mark.parametrize("origin", ["null", "http://localhost.evil.example", "http://127.0.0.1.evil.example:5000"])
+def test_lookalike_or_null_origins_refused(client, origin):
+    res = client.delete("/api/people/1", headers={"Origin": origin})
+    assert res.status_code == 403
+
+
+def test_dns_rebinding_host_refused_even_for_reads(client):
+    # Attacker domain re-pointed at 127.0.0.1: Host and Origin both say evil.
+    res = client.get("/api/people", headers={"Host": "evil.example:5000"})
+    assert res.status_code == 403
+    res = client.delete(
+        "/api/people/1",
+        headers={"Host": "evil.example:5000", "Origin": "http://evil.example:5000"},
+    )
+    assert res.status_code == 403
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:5000", "localhost:5000", "[::1]:5000"])
+def test_local_hosts_allowed(client, host):
+    assert client.get("/api/people", headers={"Host": host}).status_code == 200
+
+
 def test_same_origin_write_is_allowed(client, camera_frames):
     res = client.post(
         "/api/enroll/camera",

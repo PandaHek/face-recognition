@@ -45,21 +45,32 @@ _recognizer_mtime = None
 _recognize_lock = threading.Lock()
 
 
-@app.before_request
-def _block_cross_site_writes():
-    """Refuse state-changing requests sent by other websites.
+LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1"}
 
-    The server only listens on 127.0.0.1, but any page open in the same browser
-    could still submit a form to it (e.g. silently enroll someone). Browsers
-    attach an Origin header to such requests, so we only accept writes whose
-    Origin is this server itself, or that carry no Origin (curl, tests).
+
+def _is_local(hostname):
+    return (hostname or "").lower() in LOCAL_HOSTNAMES
+
+
+@app.before_request
+def _only_local_requests():
+    """Refuse requests that don't come from this machine's own pages.
+
+    1. Host allowlist (every request, reads included): blocks DNS rebinding,
+       where an attacker's domain is re-pointed at 127.0.0.1 so their page can
+       read and write this server under their own hostname. Comparing against
+       the Host header alone would not help, because the attacker controls it.
+    2. Origin check (writes): any page open in the same browser can submit a
+       form to 127.0.0.1 (e.g. silently enroll someone). Browsers attach an
+       Origin header to such requests; it must also be a local host. Requests
+       with no Origin (curl, tests) are allowed.
     """
+    if not _is_local(urlsplit(f"//{request.host}").hostname):
+        return _json_error("Unknown host.", 403)
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return None
     origin = request.headers.get("Origin")
-    if origin is None:
-        return None
-    if urlsplit(origin).netloc != request.host:
+    if origin is not None and not _is_local(urlsplit(origin).hostname):
         return _json_error("Cross-site request refused.", 403)
     return None
 
