@@ -27,7 +27,7 @@ A small local face recognition app. Enroll people from a **webcam** or **gallery
 | Stage | Technique | Where |
 |-------|-----------|-------|
 | Face detection | OpenCV Haar cascade (`haarcascade_frontalface_default.xml`), faces ≥ 80×80 px | `faces.detect_faces` |
-| Preprocessing | Crop → resize to 200×200 → **CLAHE** (local contrast equalization per 8×8 tile, which corrects one-sided shadows) | `faces.crop_face`, `faces.normalize` |
+| Preprocessing | Crop → resize to 200×200 → **CLAHE** (local contrast equalization over an 8×8 grid of tiles, about 25×25 px each, which corrects one-sided shadows) | `faces.crop_face`, `faces.normalize` |
 | Recognition | **LBPH** (Local Binary Patterns Histograms) from `opencv-contrib` | `faces.train`, `faces.identify` |
 | Decision | LBPH returns a *distance* (lower = closer). Above `MATCH_THRESHOLD = 70` the face is "Unknown" | `faces.identify` |
 | Smoothing | Tracks each face by position across frames and shows a label only when it wins a strict majority of the last 7 frames | `smoothing.py` |

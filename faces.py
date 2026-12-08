@@ -14,9 +14,12 @@ SAMPLES_PER_PERSON = 25
 _cascade = cv2.CascadeClassifier(
     cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
 )
-# CLAHE (Contrast Limited Adaptive Histogram Equalization) equalizes each 8x8
-# tile separately, so a shadow on one side of the face is corrected locally
-# instead of being averaged into one global histogram like equalizeHist does.
+# CLAHE (Contrast Limited Adaptive Histogram Equalization) splits the face into
+# an 8x8 grid of tiles (64 tiles, 25x25 px each on a 200x200 face) and
+# equalizes each tile separately, so a shadow on one side of the face is
+# corrected locally instead of being averaged into one global histogram like
+# equalizeHist does. clipLimit caps each histogram bin at 2x the average bin
+# height so flat regions don't turn into amplified noise.
 _clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
 
