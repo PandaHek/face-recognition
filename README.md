@@ -1,140 +1,121 @@
-# Face Recognition (Webcam Lab Demo)
+# Missing Person Search in CCTV
 
-A small local face recognition app. Enroll people from a **webcam** or **gallery photos** (multiple images per person) with their **name, roll number and branch**. Then recognize them live. Everything runs offline on your machine: no cloud services, no GPU, no deep-learning models.
+Offline lab system: upload a missing person’s photo and details, then scan a CCTV video to find where that person appears.
 
-## Features
+This is a **fully digital** application. There is no door, gate, or physical access hardware. Everything runs locally in a browser on the demo PC.
 
-- **Web UI** at `http://127.0.0.1:5000` — enroll by camera or gallery, recognize live, manage people and attendance
-- **Enroll by camera:** captures about 25 face frames from the webcam and retrains the model
-- **Enroll by gallery:** upload a few clear face photos of one person; copies are padded up to 25 training samples
-- **Recognize** live: every detected face gets a box with the person's details, or **Unknown**
-- **Stable labels:** a majority vote over the last 7 frames stops names flickering
-- **Attendance:** each recognised person is logged to a daily CSV, once per day
-- **List / remove** enrolled people; photos and model stay local
+## Goal
 
-## How it works
+Build a missing-person search tool that:
 
-```
- webcam frame ──► grayscale ──► Haar cascade ──► crop + resize 200×200 ──► LBPH predict ──► distance ≤ 70 ?
-                                (find faces)     + CLAHE                                      │
-                                                                                 label (or None = unknown)
-                                                                                              │
-                                              majority vote over the last 7 frames of this face (smoothing.py)
-                                                                                              │
-                                          person shown on screen ── confirmed for 7 frames? ──► attendance CSV
-```
+1. Accepts a missing-person case: name, case ID, last seen, notes, and reference photo(s).
+2. Accepts a CCTV video file for testing.
+3. Searches that video for the missing person.
+4. Reports **found / not found**, timestamps, snapshots, and whether a hit was matched by **face** or **body**.
 
-| Stage | Technique | Where |
-|-------|-----------|-------|
-| Face detection | OpenCV Haar cascade (`haarcascade_frontalface_default.xml`), faces ≥ 80×80 px | `faces.detect_faces` |
-| Preprocessing | Crop → resize to 200×200 → **CLAHE** (local contrast equalization per 8×8 tile, which corrects one-sided shadows) | `faces.crop_face`, `faces.normalize` |
-| Recognition | **LBPH** (Local Binary Patterns Histograms) from `opencv-contrib` | `faces.train`, `faces.identify` |
-| Decision | LBPH returns a *distance* (lower = closer). Above `MATCH_THRESHOLD = 70` the face is "Unknown" | `faces.identify` |
-| Smoothing | Tracks each face by position across frames and shows a label only when it wins a strict majority of the last 7 frames | `smoothing.py` |
-| Attendance | Marks a person once their label is confirmed (7 of 7 frames, with a majority); one CSV per day, at most one entry per person per day | `attendance.py` |
-| Storage | SQLite table `people(id, name, roll_number UNIQUE, branch)`; photos in `data/faces/<id>/NN.jpg` | `db.py` |
+The old webcam attendance / Haar + LBPH demo is retired. Real CCTV needs a stronger stack: face detection + ArcFace-style matching, plus body matching when the face is too small.
 
-The person's database `id` is also their LBPH **label** and the name of their photo folder. That shared id is what connects a prediction back to a name.
+**Target engine:** InsightFace `PersonAnalysis` with `cheetah_l`.  
+**Current engine:** a stub that can create cases and open/sample a video, but does **not** identify the person yet.
 
-### Project layout
+## What is already done
 
-```
-run_web.py      Starts the local webpage (recommended)
-web/            Flask app, HTML, CSS, JS
-main.py         Optional text menu (Enroll / Recognize / List / Remove / Attendance / Quit)
-enroll.py       CLI camera enrollment
-recognize.py    CLI live recognition
-faces.py        Detection, preprocessing, training, prediction, gallery helpers
-db.py           SQLite helpers and data paths
-smoothing.py    Per-face majority vote across frames
-attendance.py   Daily attendance CSV in data/attendance/YYYY-MM-DD.csv
-tests/          pytest suite (runs without a webcam)
-data/           Created at runtime: people.db, faces/, model.yml, attendance/  (git-ignored)
-```
+- Old attendance / Face ID CLI, Haar-LBPH pipeline, and old lab PDF were removed.
+- Flask app still starts at `http://127.0.0.1:5000`.
+- Local SQLite case store in `data/cases.db` (created at runtime, not committed).
+- `POST /api/cases` saves a case and reference photos.
+- `POST /api/cases/<case_id>/scan` saves a CCTV video, reads it with OpenCV, samples frames, and returns the frozen result JSON.
+- Starter UI shell so the APIs can be clicked without waiting for the final frontend.
+- API contract in `docs/API.md`.
+- Collaboration split in `docs/COLLAB.md`.
+- Full instructions for the frontend Claude agent in `CLAUDE.md`.
+
+## What is not done yet
+
+- Real face/body matching on CCTV (InsightFace).
+- Sighting timeline, snapshots, and evidence frames.
+- Final search UI and lab report.
+- Tuning on real CCTV clips.
+
+Until matching is implemented, every scan returns `found: false` and `engine: "stub"`. That is expected.
 
 ## Setup
 
-You need Python 3.10+. A webcam is needed for live camera enroll/recognize; gallery enroll works from image files alone.
+Python 3.10+.
 
-```bash
-git clone https://github.com/PandaHek/face-recognition
-cd face-recognition
+```powershell
+cd C:\Users\cocii\face-recognition
 python -m venv .venv
-# Windows:   .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
+.\.venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-> Use **`opencv-contrib-python`**, not `opencv-python`. The `cv2.face` module (LBPH) only ships in the contrib build. If both packages are installed they conflict, so uninstall `opencv-python`.
+Do **not** commit `.venv/`, `data/`, or CCTV videos.
 
-## Usage (web UI)
+## Run
 
-```bash
-python run_web.py
+```powershell
+cd C:\Users\cocii\face-recognition
+.\.venv\Scripts\python.exe run_web.py
 ```
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
-- **Enroll → Camera:** start camera, capture samples, submit name / roll / branch
-- **Enroll → Gallery:** drop or pick a few clear face photos of the same person (even 3 is enough; extras are duplicated to fill 25 samples)
-- **Recognize:** start the live feed; confirmed matches are written to today's attendance file
-- Roll numbers must be unique. To re-enroll someone, remove them first from **People**
+## How the two of us split the work
 
-## Usage (optional CLI)
+| Owner | Branch | Job |
+|---|---|---|
+| Backend / demo PC | `engine-cctv-search` | InsightFace scan engine, matching, snapshots, API |
+| Frontend: Rithikha | `ui-cctv-search` | Case form, video upload, results timeline, report |
 
-```bash
-python main.py
+Do not both edit the API response shape. Follow `docs/API.md`.
+
+## Next steps
+
+### Backend owner
+
+1. Install InsightFace + GPU runtime on the demo PC.
+2. Replace `search_engine.scan_video` with PersonAnalysis matching.
+3. Group nearby hits into sightings with `start_sec`, `end_sec`, `matched_by`, `similarity`, `snapshot`.
+4. Keep the JSON keys in `docs/API.md` unchanged.
+5. Test with a real CCTV clip and a reference photo of the same person, plus a clip where that person is absent.
+
+### RITHIKHA NEEDS TO DO THIS
+
+Rithikha owns the frontend.
+
+1. Read `CLAUDE.md` and `RITHIKHA_NEEDS_TO_DO_THIS.md` first.
+2. Rebuild the UI for case creation, CCTV upload, and results.
+3. Keep calling the same endpoints in `docs/API.md`.
+4. Write the lab/viva report from this README goal, not from the old attendance story.
+
+Git workflow: she is already a collaborator, so she does **not** fork. Clone this repo, work on `ui-cctv-search`, push that branch, and open a PR into `main`. Full commands are in `RITHIKHA_NEEDS_TO_DO_THIS.md` and `docs/COLLAB.md`.
+
+## Project layout
+
+```
+run_web.py           start the local webpage
+web/                 Flask app, starter HTML/CSS/JS
+db.py                SQLite cases
+search_engine.py     CCTV scan entry point (stub today)
+docs/API.md          frozen API contract
+docs/COLLAB.md       branch / merge rules
+CLAUDE.md                         main prompt for Rithikha's Claude
+RITHIKHA_NEEDS_TO_DO_THIS.md      frontend task list
+tests/test_cases.py  case + stub scan tests
+data/                runtime only: cases, photos, videos, snapshots
 ```
 
-- **Enroll:** look at the camera and move your head slightly. It needs 25 photos (Esc keeps the enrollment only if at least 10 were captured).
-- **Recognize:** press **Q** in the camera window to stop.
+## Tests
 
-### Tuning
-
-All tuning values are constants at the top of `faces.py`:
-
-| Constant | Default | Effect |
-|----------|---------|--------|
-| `MATCH_THRESHOLD` | `70` | Lower means stricter, with more "Unknown" results. Higher means more lenient, with more risk of mislabelling a stranger. |
-| `SAMPLES_PER_PERSON` | `25` | More samples improve robustness to pose and lighting, but enrollment takes longer. |
-| `FACE_SIZE` | `200×200` | Size of the normalized face crop. |
-| `smoothing.WINDOW` | `7` | Frames per vote. A larger value gives steadier labels but slower reactions and slower attendance marking. |
-| `smoothing.MAX_MISSED` | `5` | Frames a face can disappear before its history is forgotten. |
-
-## Testing
-
-The test suite needs **no webcam**. A fake camera replays frames built from scikit-image's public-domain sample photos (the NASA astronaut portrait), and OpenCV windows are stubbed out. Every test runs in its own temporary `data/` folder, so your real enrollments are never touched.
-
-```bash
+```powershell
 pip install -r requirements-dev.txt
-python -m pytest -rx
+python -m pytest -q
 ```
 
-Current result: **67 passed**.
+## Limitations to say in viva
 
-| Area | What is covered |
-|------|-----------------|
-| `db.py` | add/get, whitespace trimming, duplicate roll number rejected, missing lookups, case-insensitive sorting, delete |
-| Detection | single face, two faces, blank/white frames, random noise, faces below `minSize` ignored |
-| Preprocessing | CLAHE output, and CLAHE reducing a one-sided shadow better than global equalization |
-| Training | empty data, sample count, unreadable images skipped, stale model removed when all photos are gone, stray non-numeric folders ignored |
-| Identification | two enrolled people told apart, non-face rejected as Unknown, exact behaviour at the threshold |
-| Enroll flow | happy path, empty field, duplicate roll number, no camera, no face visible, two faces in frame (ignored), partial capture of 10 or more photos accepted, Ctrl+C rolls back |
-| Recognize flow | no model, no camera, known person labelled, strict threshold gives Unknown, multiple faces per frame, Q quits |
-| Smoothing | majority rules (ties are not a majority), one bad frame doesn't flicker, a stranger stays Unknown, confirmation only after a full window, two faces tracked separately, lost tracks dropped |
-| Attendance | CSV format, one entry per person per day, new file each day, names with commas or Unicode; marked only after confirmation, never for Unknown |
-| Menu | invalid choice, error messages instead of crashes, list, remove (photos and model cleaned up), unknown roll number |
-
-Distances observed in testing: the same face under new pose and lighting scored **12–19**, a mirrored face about **50**, and non-faces or other people **114–167**. The default threshold of 70 sits comfortably between them. The test images are idealized, though, so recalibrate `MATCH_THRESHOLD` with your real webcam and lighting.
-
-## Known issues
-
-1. **The Haar cascade gives occasional false positives** on textured backgrounds. The threshold normally labels these "Unknown" (in testing, one such box scored about 122). Raising `minNeighbors` in `detect_faces` reduces them.
-2. **Unpinned dependencies:** `opencv-contrib-python>=4.10` currently installs OpenCV 5.x, which works. Pin a version if you need reproducible lab machines.
-3. **Upgrading from the original version:** preprocessing changed from `equalizeHist` to CLAHE, so photos saved by the old version don't match live faces exactly. Remove and re-enroll people who were enrolled before this change.
-
-Fixed: Ctrl+C during enrollment used to leave a half-enrolled person, and a non-numeric folder in `data/faces/` used to break training. Both are now covered by tests.
-
-## Limitations
-
-LBPH is fast and needs very little training data, but it is a classical method. It is sensitive to large pose changes, heavy shadows and glasses or masks, and it cannot tell a live face from a printed photo. For production use, consider a deep face-embedding model (e.g. ArcFace or FaceNet) with liveness detection.
+- Distant, dark, masked, or fully back-facing people can still be missed.
+- Body matching can confuse people in similar clothes. Face matches are stronger evidence.
+- This is a lab prototype for offline CCTV search, not a police production system.
+- InsightFace pretrained models are for non-commercial research use, which fits a college lab.

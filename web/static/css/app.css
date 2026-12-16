@@ -128,7 +128,7 @@ body.dark .frame {
 
 .layout {
   display: grid;
-  grid-template-columns: 180px 1fr 220px;
+  grid-template-columns: 180px 1fr;
   flex: 1;
   min-height: 0;
 }
@@ -697,4 +697,35 @@ body.dark .face-box.unknown .face-tag {
   .features { grid-template-columns: 1fr; }
   .feature { border-right: none; border-bottom: 1px solid var(--line); }
   .row, .row.head { grid-template-columns: 1fr 1fr; }
+}
+
+.panel, .copy-block {
+  padding: 22px;
+}
+.copy-block h1, .panel h2 {
+  margin: 0 0 10px;
+  letter-spacing: -0.03em;
+}
+.stack { display: grid; gap: 12px; max-width: 520px; margin-top: 16px; }
+.stack label {
+  display: grid;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.stack input, .stack select {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 10px 12px;
+}
+.result-box {
+  white-space: pre-wrap;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 12px;
+  min-height: 180px;
+  font-family: var(--mono);
+  font-size: 12px;
+  margin-top: 12px;
 }

@@ -1,3 +1,2 @@
 -r requirements.txt
 pytest
-scikit-image  # provides public-domain sample face images for the tests

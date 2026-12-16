@@ -1,30 +1,26 @@
-"""Local web UI for face enrollment and recognition."""
+"""Local web UI for missing-person CCTV search."""
 
 from __future__ import annotations
 
-import base64
-import shutil
+import re
 import sys
 import time
 from pathlib import Path
 
-import cv2
-import numpy as np
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
+from werkzeug.utils import secure_filename
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import attendance
 import db
-import faces
-import smoothing
-
-MIN_GALLERY_PHOTOS = 1  # unique faces required; padded up to SAMPLES_PER_PERSON
-MIN_CAMERA_PHOTOS = 10
+import search_engine
 
 WEB_DIR = Path(__file__).resolve().parent
+ALLOWED_PHOTOS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+ALLOWED_VIDEOS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
+
 app = Flask(
     __name__,
     static_folder=str(WEB_DIR / "static"),
@@ -32,38 +28,15 @@ app = Flask(
 )
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024
 app.jinja_env.auto_reload = True
-_smoother = smoothing.LabelSmoother()
-_recognizer = None
-_recognizer_mtime = None
 
 
-def _get_recognizer():
-    """Keep the LBPH model in memory so each frame does not reload model.yml."""
-    global _recognizer, _recognizer_mtime
-    if not faces.db.MODEL.exists():
-        _recognizer = None
-        _recognizer_mtime = None
-        return None
-    mtime = faces.db.MODEL.stat().st_mtime
-    if _recognizer is None or _recognizer_mtime != mtime:
-        _recognizer = faces.load_recognizer()
-        _recognizer_mtime = mtime
-    return _recognizer
-
-
-def _reject_if_face_exists(cropped):
-    existing = faces.find_existing_person(cropped)
-    if existing is None:
-        return None
-    return _json_error(
-        f"This face is already enrolled as {existing['name']} "
-        f"({existing['roll_number']}). Use Strengthen in People instead."
-    )
+def _json_error(message, status=400):
+    return jsonify({"ok": False, "error": message}), status
 
 
 def _asset_version():
-    """Change whenever CSS/JS files change so browsers fetch a new URL."""
     stamps = []
     for path in (
         WEB_DIR / "static" / "css" / "app.css",
@@ -83,27 +56,19 @@ def _disable_cache(response):
     return response
 
 
-def _json_error(message, status=400):
-    return jsonify({"ok": False, "error": message}), status
+def _safe_case_id(raw):
+    value = re.sub(r"[^A-Za-z0-9_-]+", "-", (raw or "").strip()).strip("-")
+    return value[:64]
 
 
-def _decode_data_url(data_url: str):
-    if "," in data_url:
-        data_url = data_url.split(",", 1)[1]
-    return faces.decode_image_bytes(base64.b64decode(data_url))
-
-
-def _encode_jpeg(image):
-    ok, buffer = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-    if not ok:
-        return None
-    return "data:image/jpeg;base64," + base64.b64encode(buffer).decode("ascii")
-
-
-def _person_payload(person):
+def _case_payload(case):
+    photos = db.list_photos(case["case_id"])
     return {
-        **person,
-        "samples": faces.sample_count(person["id"]),
+        **case,
+        "photos": photos,
+        "photo_urls": [
+            f"/api/cases/{case['case_id']}/photos/{name}" for name in photos
+        ],
     }
 
 
@@ -112,241 +77,102 @@ def index():
     return render_template("index.html", asset_v=_asset_version())
 
 
-@app.get("/api/people")
-def api_people():
-    return jsonify({"ok": True, "people": [_person_payload(p) for p in db.list_people()]})
-
-
-@app.delete("/api/people/<int:person_id>")
-def api_delete_person(person_id):
-    person = db.get_person(person_id)
-    if person is None:
-        return _json_error("Person not found.", 404)
-    db.delete_person(person_id)
-    folder = db.FACES / str(person_id)
-    if folder.exists():
-        shutil.rmtree(folder)
-    trained = faces.train()
-    return jsonify({"ok": True, "trained": trained, "removed": person["name"]})
-
-
-@app.post("/api/people/<int:person_id>/strengthen")
-def api_strengthen_person(person_id):
-    """Append another camera burst to an existing person's samples and retrain."""
-    person = db.get_person(person_id)
-    if person is None:
-        return _json_error("Person not found.", 404)
-
-    payload = request.get_json(silent=True) or {}
-    frames = payload.get("frames") or []
-    if len(frames) < 8:
-        return _json_error("Capture at least 8 frames to strengthen this person.")
-
-    cropped = []
-    skipped = 0
-    for data_url in frames:
-        image = _decode_data_url(data_url)
-        face = faces.face_from_bgr(image, loose=True)
-        if face is None:
-            skipped += 1
-            continue
-        cropped.append(face)
-
-    if len(cropped) < 5:
-        return _json_error(
-            f"Only {len(cropped)} frame(s) had a clear face. Need at least 5."
-        )
-
-    # Extra samples help LBPH; light-pad if the burst was short.
-    if len(cropped) < 15:
-        cropped = faces.pad_faces(cropped, target=15)
-
-    trained = faces.enroll_faces(person_id, cropped)
+@app.get("/api/health")
+def api_health():
     return jsonify(
         {
             "ok": True,
-            "person": _person_payload(db.get_person(person_id)),
-            "added": len(cropped),
-            "skipped": skipped,
-            "trained": trained,
+            "app": "missing-person-cctv-search",
+            "engine": "stub",
         }
     )
 
 
-@app.get("/api/attendance")
-def api_attendance():
-    rows = attendance.read_day()
-    return jsonify({"ok": True, "rows": rows, "count": len(rows)})
+@app.get("/api/cases")
+def api_list_cases():
+    return jsonify({"ok": True, "cases": [_case_payload(c) for c in db.list_cases()]})
 
 
-@app.post("/api/enroll/gallery")
-def api_enroll_gallery():
+@app.post("/api/cases")
+def api_create_case():
     name = (request.form.get("name") or "").strip()
-    roll_number = (request.form.get("roll_number") or "").strip()
-    branch = (request.form.get("branch") or "").strip()
-    uploads = request.files.getlist("photos")
+    case_id = _safe_case_id(request.form.get("case_id") or name)
+    last_seen = request.form.get("last_seen") or ""
+    notes = request.form.get("notes") or ""
+    photos = request.files.getlist("photos")
 
-    if not name or not roll_number or not branch:
-        return _json_error("Name, roll number and branch are required.")
-    if db.get_by_roll(roll_number):
-        return _json_error("That roll number is already enrolled.")
-    if not uploads:
-        return _json_error("Upload at least one photo of the person.")
+    if not name:
+        return _json_error("Name is required.")
+    if not case_id:
+        return _json_error("Case ID is required.")
+    if db.get_case(case_id):
+        return _json_error("That case ID already exists.")
+    if not photos:
+        return _json_error("Upload at least one photo of the missing person.")
 
-    cropped = []
-    skipped = 0
-    for upload in uploads:
-        data = upload.read()
-        image = faces.decode_image_bytes(data)
-        face = faces.face_from_bgr(image, loose=True)
-        if face is None:
-            skipped += 1
+    saved = []
+    folder = db.case_folder(case_id)
+    for upload in photos:
+        filename = secure_filename(upload.filename or "")
+        suffix = Path(filename).suffix.lower()
+        if suffix not in ALLOWED_PHOTOS:
             continue
-        cropped.append(face)
+        dest = folder / "photos" / filename
+        upload.save(dest)
+        saved.append(filename)
 
-    if len(cropped) < MIN_GALLERY_PHOTOS:
-        return _json_error(
-            f"No clear face found in the uploads. Skipped {skipped} image(s)."
-        )
+    if not saved:
+        return _json_error("No usable photo files. Use jpg/png/webp.")
 
-    unique = len(cropped)
-    blocked = _reject_if_face_exists(cropped)
-    if blocked is not None:
-        return blocked
+    db.add_case(case_id, name, last_seen, notes)
+    return jsonify({"ok": True, "case": _case_payload(db.get_case(case_id))})
 
-    padded = faces.pad_faces(cropped, target=faces.SAMPLES_PER_PERSON)
 
-    person_id = db.add_person(name, roll_number, branch)
+@app.get("/api/cases/<case_id>")
+def api_get_case(case_id):
+    case = db.get_case(case_id)
+    if case is None:
+        return _json_error("Case not found.", 404)
+    return jsonify({"ok": True, "case": _case_payload(case)})
+
+
+@app.get("/api/cases/<case_id>/photos/<path:filename>")
+def api_case_photo(case_id, filename):
+    case = db.get_case(case_id)
+    if case is None:
+        return _json_error("Case not found.", 404)
+    folder = db.CASES_DIR / case_id / "photos"
+    return send_from_directory(folder, filename)
+
+
+@app.post("/api/cases/<case_id>/scan")
+def api_scan_case(case_id):
+    case = db.get_case(case_id)
+    if case is None:
+        return _json_error("Case not found.", 404)
+
+    upload = request.files.get("video")
+    if upload is None or not upload.filename:
+        return _json_error("Upload a CCTV video file.")
+
+    filename = secure_filename(upload.filename)
+    suffix = Path(filename).suffix.lower()
+    if suffix not in ALLOWED_VIDEOS:
+        return _json_error("Use a video file: mp4, avi, mov, mkv, or webm.")
+
+    folder = db.case_folder(case_id)
+    dest = folder / "videos" / filename
+    upload.save(dest)
+
     try:
-        trained = faces.enroll_faces(person_id, padded)
-    except Exception:
-        db.delete_person(person_id)
-        folder = db.FACES / str(person_id)
-        if folder.exists():
-            shutil.rmtree(folder)
-        raise
-
-    return jsonify(
-        {
-            "ok": True,
-            "person": _person_payload(db.get_person(person_id)),
-            "saved": len(padded),
-            "unique": unique,
-            "duplicated": len(padded) - unique,
-            "skipped": skipped,
-            "trained": trained,
-        }
-    )
-
-
-@app.post("/api/enroll/camera")
-def api_enroll_camera():
-    payload = request.get_json(silent=True) or {}
-    name = (payload.get("name") or "").strip()
-    roll_number = (payload.get("roll_number") or "").strip()
-    branch = (payload.get("branch") or "").strip()
-    frames = payload.get("frames") or []
-
-    if not name or not roll_number or not branch:
-        return _json_error("Name, roll number and branch are required.")
-    if db.get_by_roll(roll_number):
-        return _json_error("That roll number is already enrolled.")
-    if len(frames) < MIN_CAMERA_PHOTOS:
-        return _json_error(f"Capture at least {MIN_CAMERA_PHOTOS} frames.")
-
-    cropped = []
-    skipped = 0
-    for data_url in frames:
-        image = _decode_data_url(data_url)
-        face = faces.face_from_bgr(image)
-        if face is None:
-            skipped += 1
-            continue
-        cropped.append(face)
-
-    if len(cropped) < MIN_CAMERA_PHOTOS:
-        return _json_error(
-            f"Only {len(cropped)} frame(s) had a clear face. "
-            f"Need at least {MIN_CAMERA_PHOTOS}."
-        )
-
-    blocked = _reject_if_face_exists(cropped)
-    if blocked is not None:
-        return blocked
-
-    person_id = db.add_person(name, roll_number, branch)
-    try:
-        trained = faces.enroll_faces(person_id, cropped)
-    except Exception:
-        db.delete_person(person_id)
-        folder = db.FACES / str(person_id)
-        if folder.exists():
-            shutil.rmtree(folder)
-        raise
-
-    return jsonify(
-        {
-            "ok": True,
-            "person": _person_payload(db.get_person(person_id)),
-            "saved": len(cropped),
-            "skipped": skipped,
-            "trained": trained,
-        }
-    )
-
-
-@app.post("/api/recognize/frame")
-def api_recognize_frame():
-    payload = request.get_json(silent=True) or {}
-    data_url = payload.get("image")
-    if not data_url:
-        return _json_error("Missing image.")
-
-    recognizer = _get_recognizer()
-    if recognizer is None:
-        return _json_error("Nobody is enrolled yet.", 400)
-
-    frame = _decode_data_url(data_url)
-    if frame is None:
-        return _json_error("Could not read the image.")
-
-    # Web UI draws overlays itself — skip OpenCV drawing and JPEG encode.
-    include_image = bool(payload.get("include_image"))
-    _, matches = faces.annotate_frame(
-        frame, recognizer, _smoother, draw=include_image, max_side=420
-    )
-    marked = []
-    for match in matches:
-        if not match.get("confirmed") or not match.get("id"):
-            continue
-        person = db.get_person(match["id"])
-        if person and attendance.mark(person):
-            marked.append(person["name"])
-
-    response = {"ok": True, "matches": matches, "marked": marked}
-    if include_image:
-        response["image"] = _encode_jpeg(frame)
-    return jsonify(response)
-
-
-@app.post("/api/detect/preview")
-def api_detect_preview():
-    """Quick face-box preview for the camera enroll UI."""
-    payload = request.get_json(silent=True) or {}
-    data_url = payload.get("image")
-    if not data_url:
-        return _json_error("Missing image.")
-    frame = _decode_data_url(data_url)
-    if frame is None:
-        return _json_error("Could not read the image.")
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    for (x, y, w, h) in faces.detect_faces(gray):
-        cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 180, 255), 2)
-    return jsonify({"ok": True, "image": _encode_jpeg(frame), "faces": len(faces.detect_faces(gray))})
+        result = search_engine.scan_video(case_id, dest)
+    except ValueError as exc:
+        return _json_error(str(exc))
+    return jsonify(result)
 
 
 def main():
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=5000, debug=False)
 
 
 if __name__ == "__main__":
