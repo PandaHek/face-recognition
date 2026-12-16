@@ -4,6 +4,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from skimage import data
 
 import db
 from web.app import app
@@ -18,79 +19,98 @@ def client(tmp_path, monkeypatch):
     return app.test_client()
 
 
-def _jpeg_bytes():
-    image = np.full((80, 80, 3), 180, dtype=np.uint8)
-    ok, encoded = cv2.imencode(".jpg", image)
+def _jpeg_bytes(image_bgr):
+    ok, encoded = cv2.imencode(".jpg", image_bgr)
     assert ok
     return encoded.tobytes()
 
 
-def _tiny_video(path: Path):
+def _astronaut_bgr():
+    rgb = data.astronaut()
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
+def _camera_bgr():
+    gray = data.camera()
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+
+def _video_from_image(path: Path, image_bgr, frames=18, fps=9.0):
+    h, w = image_bgr.shape[:2]
     writer = cv2.VideoWriter(
         str(path),
         cv2.VideoWriter_fourcc(*"mp4v"),
-        10.0,
-        (64, 64),
+        fps,
+        (w, h),
     )
     assert writer.isOpened()
-    for _ in range(12):
-        writer.write(np.full((64, 64, 3), 90, dtype=np.uint8))
+    for _ in range(frames):
+        writer.write(image_bgr)
     writer.release()
 
 
-def test_create_case_and_scan_stub(client, tmp_path):
-    created = client.post(
+def _create_case(client, case_id, image_bgr, name="Probe"):
+    return client.post(
         "/api/cases",
         data={
-            "name": "Ritikha",
-            "case_id": "MP-001",
-            "last_seen": "Library gate",
-            "notes": "blue jacket",
-            "photos": (io.BytesIO(_jpeg_bytes()), "ref.jpg"),
+            "name": name,
+            "case_id": case_id,
+            "last_seen": "lab",
+            "notes": "",
+            "photos": (io.BytesIO(_jpeg_bytes(image_bgr)), "ref.jpg"),
         },
         content_type="multipart/form-data",
     )
+
+
+def test_create_case_and_find_same_person(client, tmp_path):
+    face = _astronaut_bgr()
+    created = _create_case(client, "MP-001", face, name="Astronaut")
     assert created.status_code == 200
     body = created.get_json()
     assert body["ok"] is True
-    assert body["case"]["case_id"] == "MP-001"
     assert body["case"]["photos"] == ["ref.jpg"]
 
-    listed = client.get("/api/cases").get_json()
-    assert listed["cases"][0]["name"] == "Ritikha"
-
-    video_path = tmp_path / "clip.mp4"
-    _tiny_video(video_path)
+    video_path = tmp_path / "same.mp4"
+    _video_from_image(video_path, face)
     with video_path.open("rb") as fh:
         scanned = client.post(
             "/api/cases/MP-001/scan",
-            data={"video": (fh, "clip.mp4")},
+            data={"video": (fh, "same.mp4")},
             content_type="multipart/form-data",
         )
     assert scanned.status_code == 200
     result = scanned.get_json()
     assert result["ok"] is True
-    assert result["engine"] == "stub"
+    assert result["engine"] == "insightface"
+    assert result["found"] is True
+    assert result["sightings"]
+    snap = result["sightings"][0]["snapshot"]
+    image = client.get(snap)
+    assert image.status_code == 200
+
+
+def test_absent_person_is_not_found(client, tmp_path):
+    created = _create_case(client, "MP-ABSENT", _astronaut_bgr(), name="Astronaut")
+    assert created.status_code == 200
+
+    video_path = tmp_path / "other.mp4"
+    _video_from_image(video_path, _camera_bgr())
+    with video_path.open("rb") as fh:
+        scanned = client.post(
+            "/api/cases/MP-ABSENT/scan",
+            data={"video": (fh, "other.mp4")},
+            content_type="multipart/form-data",
+        )
+    assert scanned.status_code == 200
+    result = scanned.get_json()
+    assert result["engine"] == "insightface"
     assert result["found"] is False
     assert result["sightings"] == []
-    assert result["video"]["sampled_frames"] >= 1
 
 
 def test_duplicate_case_id_rejected(client):
-    payload = {
-        "name": "A",
-        "case_id": "MP-002",
-        "photos": (io.BytesIO(_jpeg_bytes()), "a.jpg"),
-    }
-    first = client.post("/api/cases", data=payload, content_type="multipart/form-data")
+    first = _create_case(client, "MP-002", _astronaut_bgr(), name="A")
     assert first.status_code == 200
-    second = client.post(
-        "/api/cases",
-        data={
-            "name": "B",
-            "case_id": "MP-002",
-            "photos": (io.BytesIO(_jpeg_bytes()), "b.jpg"),
-        },
-        content_type="multipart/form-data",
-    )
+    second = _create_case(client, "MP-002", _camera_bgr(), name="B")
     assert second.status_code == 400
