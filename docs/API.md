@@ -16,11 +16,9 @@ Errors always look like:
 {
   "ok": true,
   "app": "missing-person-cctv-search",
-  "engine": "stub"
+  "engine": "insightface"
 }
 ```
-
-When matching is implemented, `engine` becomes `"insightface"`.
 
 ## GET /api/cases
 
@@ -77,15 +75,15 @@ Returns the image file.
 
 `multipart/form-data` with field `video`.
 
-Current stub success:
+If the person is not in the video:
 
 ```json
 {
   "ok": true,
   "case_id": "MP-001",
   "found": false,
-  "engine": "stub",
-  "message": "Video scanned, but face-body matching is not implemented yet. InsightFace PersonAnalysis will replace this stub.",
+  "engine": "insightface",
+  "message": "Missing person was not found in this CCTV video.",
   "video": {
     "filename": "clip.mp4",
     "fps": 25.0,
@@ -99,7 +97,7 @@ Current stub success:
 }
 ```
 
-Final success, after InsightFace is wired:
+If the person is found:
 
 ```json
 {
@@ -131,6 +129,6 @@ Final success, after InsightFace is wired:
 
 `matched_by` is `face` or `body`. Face hits are stronger evidence.
 
-## Future route
+## GET /api/cases/<case_id>/snapshots/<filename>
 
-`GET /api/cases/<case_id>/snapshots/<filename>` will return evidence images. Frontend can reserve space for this now.
+Returns the evidence JPEG for a sighting.

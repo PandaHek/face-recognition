@@ -17,6 +17,10 @@ Repo: `https://github.com/PandaHek/face-recognition`
 4. Each person pushes only their branch and opens a PR into `main`.
 5. Merge engine first, then UI, then the backend owner does the final wiring on the demo PC.
 
+## Current handover
+
+Rithikha already pushed a first CCTV UI on `ui-cctv-search`. The demo PC has those three frontend files. The next UI pass must look good. Use Impeccable. Scan must play the video fast, show the search, ping on a match, zoom the face, and pull out the missing-person report card. Details are in `RITHIKHA_NEEDS_TO_DO_THIS.md`.
+
 ## RITHIKHA NEEDS TO DO THIS: Git workflow
 
 She is already a collaborator. She should **not fork**.
@@ -28,21 +32,21 @@ git clone https://github.com/PandaHek/face-recognition.git
 cd face-recognition
 ```
 
-2. Create her branch from latest `main`:
+2. The branch already exists. It now has the backend, first UI, and handoff notes. Update it:
 
 ```powershell
-git checkout main
-git pull origin main
-git checkout -b ui-cctv-search
+git fetch origin
+git checkout ui-cctv-search
+git pull origin ui-cctv-search
 ```
 
-3. Do the UI work on that branch only.
+3. Do the UI work on that branch only. Use Impeccable. Redo the look. Leave the backend files alone.
 
 4. Commit:
 
 ```powershell
 git add .
-git commit -m "Add CCTV search UI"
+git commit -m "Redo CCTV search UI with Impeccable"
 ```
 
 5. Push the branch, not `main`:
@@ -58,11 +62,11 @@ git push -u origin ui-cctv-search
 
 7. Wait for the backend owner to review and merge.
 
-If `main` changes while she is working:
+If `ui-cctv-search` changes while she is working:
 
 ```powershell
 git checkout ui-cctv-search
-git pull origin main
+git pull origin ui-cctv-search
 ```
 
 Then fix any conflicts and push the same branch again.
@@ -84,3 +88,5 @@ Give her Claude:
 - `docs/API.md`
 - `docs/COLLAB.md`
 - branch name `ui-cctv-search`
+- the Impeccable skill already installed on her local repo
+- the paste prompt in `CLAUDE.md` and `docs/HANDOVER.md`
