@@ -83,7 +83,7 @@ def api_health():
         {
             "ok": True,
             "app": "missing-person-cctv-search",
-            "engine": "stub",
+            "engine": "insightface",
         }
     )
 
@@ -142,6 +142,15 @@ def api_case_photo(case_id, filename):
     if case is None:
         return _json_error("Case not found.", 404)
     folder = db.CASES_DIR / case_id / "photos"
+    return send_from_directory(folder, filename)
+
+
+@app.get("/api/cases/<case_id>/snapshots/<path:filename>")
+def api_case_snapshot(case_id, filename):
+    case = db.get_case(case_id)
+    if case is None:
+        return _json_error("Case not found.", 404)
+    folder = db.CASES_DIR / case_id / "snapshots"
     return send_from_directory(folder, filename)
 
 

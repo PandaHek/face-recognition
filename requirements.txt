@@ -1,3 +1,5 @@
 opencv-contrib-python>=4.10
 numpy
 flask>=3.0
+insightface
+onnxruntime
