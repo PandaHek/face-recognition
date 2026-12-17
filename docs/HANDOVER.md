@@ -13,14 +13,14 @@ Send Rithikha:
 5. `docs/API.md`
 6. `docs/COLLAB.md`
 
-The first UI from `ui-cctv-search` is already on the demo PC. Send it back for a visual redo. We want the UI to look good, not AI-sloppy. Impeccable is already installed as a skill on her local repo.
+The first UI from `ui-cctv-search` is already on the demo PC. Redo the look from the visual references. Do not use Impeccable or a frontend-design skill.
 
 Ask her to tell Claude:
 
 ```
 Look at every file and heading that says RITHIKHA NEEDS TO DO THIS.
 Start with RITHIKHA_NEEDS_TO_DO_THIS.md and CLAUDE.md.
-Use the Impeccable skill already installed in this local repo. Overlook the whole project and redo the UI with Impeccable.
+Do not use Impeccable or a frontend-design skill. Redo the UI from the attached references.
 The current UI works as a first pass, but it looks AI-sloppy. Make it look good: clean, specific, and believable for a missing-person CCTV search.
 On Scan:
 - play the uploaded CCTV video as fast as the browser can

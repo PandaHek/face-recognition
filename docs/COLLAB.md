@@ -19,7 +19,7 @@ Repo: `https://github.com/PandaHek/face-recognition`
 
 ## Current handover
 
-Rithikha already pushed a first CCTV UI on `ui-cctv-search`. The demo PC has those three frontend files. The next UI pass must look good. Use Impeccable. Scan must play the video fast, show the search, ping on a match, zoom the face, and pull out the missing-person report card. Details are in `RITHIKHA_NEEDS_TO_DO_THIS.md`.
+Rithikha already pushed a first CCTV UI on `ui-cctv-search`. The demo PC has those three frontend files. The next UI pass must look good. Redo it from the visual references. Do not use Impeccable or a frontend-design skill. Scan must play the video fast, show the search, ping on a match, zoom the face, and pull out the missing-person report card. Details are in `RITHIKHA_NEEDS_TO_DO_THIS.md`.
 
 ## RITHIKHA NEEDS TO DO THIS: Git workflow
 
@@ -40,13 +40,13 @@ git checkout ui-cctv-search
 git pull origin ui-cctv-search
 ```
 
-3. Do the UI work on that branch only. Use Impeccable. Redo the look. Leave the backend files alone.
+3. Do the UI work on that branch only. Redo the look from the visual references. Do not use Impeccable or a frontend-design skill. Leave the backend files alone.
 
 4. Commit:
 
 ```powershell
 git add .
-git commit -m "Redo CCTV search UI with Impeccable"
+git commit -m "Redo CCTV search UI"
 ```
 
 5. Push the branch, not `main`:
@@ -88,5 +88,5 @@ Give her Claude:
 - `docs/API.md`
 - `docs/COLLAB.md`
 - branch name `ui-cctv-search`
-- the Impeccable skill already installed on her local repo
+- the visual references for the UI
 - the paste prompt in `CLAUDE.md` and `docs/HANDOVER.md`

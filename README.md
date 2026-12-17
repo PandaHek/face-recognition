@@ -32,10 +32,10 @@ The old webcam attendance / Haar + LBPH demo is retired. Real CCTV needs a stron
 
 ## What is not done yet
 
-- A good-looking final UI. The current first pass looks AI-sloppy. Rithikha should redo it with the Impeccable skill already installed on her local repo.
+- A good-looking final UI. Redo the screens from the visual references. Do not use Impeccable or a frontend-design skill.
 - Scan screen that plays the CCTV video fast, shows the search in real time, pings on a match, shows the frame and face, zooms the face square, and pulls out a missing-person report card.
 - Lab report (Rithikha).
-- GPU runtime (`onnxruntime-gpu`) if CPU scan is too slow.
+- GPU scan is wired to the demo PC RTX 4050 with `onnxruntime-gpu`.
 - Tuning thresholds on real CCTV clips from the lab.
 
 ## Setup
@@ -75,7 +75,7 @@ Do not both edit the API response shape. Follow `docs/API.md`.
 
 1. Keep the InsightFace scan, snapshots, and API keys as they are while the UI is redone.
 2. Keep the JSON keys in `docs/API.md` unchanged.
-3. After the redesigned UI comes back, test the scan screen with a real CCTV clip.
+3. Run scans on the RTX 4050 with `onnxruntime-gpu`. A second scan is rejected while one scan is still running.
 
 ### RITHIKHA NEEDS TO DO THIS
 
@@ -84,7 +84,7 @@ Rithikha owns the frontend.
 The first UI is in. It is not the final look. We want the UI to be good-looking, not AI-sloppy.
 
 1. Read `CLAUDE.md` and `RITHIKHA_NEEDS_TO_DO_THIS.md` first.
-2. Use the **Impeccable** skill already installed on her local repo. Tell Claude to overlook the whole project with Impeccable and redo the UI.
+2. Redo the UI from the visual references. Do not use Impeccable or a frontend-design skill.
 3. Rebuild the UI for case creation, CCTV upload, scan, and results.
 4. On Scan, play the uploaded video as fast as possible and show the search happening in real time. When a match is found, ping, show that frame and the face, slightly zoom in on the face square with a smooth animation, pull out a small missing-person report card, and show on the side that this is the person.
 5. Keep calling the same endpoints in `docs/API.md`. Do not change the backend.
@@ -95,8 +95,8 @@ Paste this to her Claude:
 ```
 Look at every file and heading that says RITHIKHA NEEDS TO DO THIS.
 Start with RITHIKHA_NEEDS_TO_DO_THIS.md and CLAUDE.md.
-Use the Impeccable skill already installed in this local repo. Overlook the whole project and redo the UI with Impeccable.
-The current UI works as a first pass, but it looks AI-sloppy. Make it look good: clean, specific, and believable for a missing-person CCTV search.
+Do not use Impeccable or a frontend-design skill. Redo the UI from the attached references.
+Make it look good: soft, specific, and alive for a missing-person CCTV search.
 On Scan:
 - play the uploaded CCTV video as fast as the browser can
 - scrub / show frames moving while the search is happening

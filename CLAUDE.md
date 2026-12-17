@@ -6,11 +6,11 @@ Start with:
 1. `RITHIKHA_NEEDS_TO_DO_THIS.md`
 2. Any README / COLLAB / HANDOVER section titled **RITHIKHA NEEDS TO DO THIS**
 3. `docs/API.md` for the frozen API
-4. The **Impeccable** skill already installed on this local repo
+4. The attached visual references for the UI. Do not use Impeccable or a frontend-design skill.
 
 Do only the work listed under **RITHIKHA NEEDS TO DO THIS**.
 
-Use Impeccable to overlook the whole project and redo the UI. The current first-pass UI is functional, but it looks AI-sloppy. Make it look like a real missing-person CCTV product: quiet, sharp, intentional. No generic AI dashboard chrome, no filler illustration, no decorative 3D camera, no glow-for-the-sake-of-glow.
+Redo the UI from the references. The current screens should feel finished, with soft motion on scan, match, and registration. Do not use Impeccable or frontend-design.
 
 Do not do backend matching, InsightFace, GPU setup, or API changes.
 
@@ -23,8 +23,8 @@ Do not fork. Do not push to `main`. Push `ui-cctv-search` and open a PR.
 ```
 Look at every file and heading that says RITHIKHA NEEDS TO DO THIS.
 Start with RITHIKHA_NEEDS_TO_DO_THIS.md and CLAUDE.md.
-Use the Impeccable skill already installed in this local repo. Overlook the whole project and redo the UI with Impeccable.
-The current UI works as a first pass, but it looks AI-sloppy. Make it look good: clean, specific, and believable for a missing-person CCTV search.
+Do not use Impeccable or a frontend-design skill. Redo the UI from the attached references.
+Make it look good: soft, specific, and alive, with the scan and match motion described below.
 On Scan:
 - play the uploaded CCTV video as fast as the browser can
 - scrub / show frames moving while the search is happening

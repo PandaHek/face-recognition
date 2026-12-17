@@ -18,16 +18,16 @@ A user should be able to:
 
 Do not turn this into attendance, door access, or webcam Face ID.
 
-## RITHIKHA NEEDS TO DO THIS: look and Impeccable
+## RITHIKHA NEEDS TO DO THIS: look
 
-The current UI is too AI-sloppy. We want a good-looking product UI.
+The current UI is too plain. We want a good-looking product UI.
 
-Impeccable is already installed as a skill on this local repo. Use that skill. Do not skip it.
+Do not use Impeccable or a frontend-design skill. Redo the screens from the visual references.
 
 Ask Claude to:
-1. Read the Impeccable skill
-2. Overlook the whole project with Impeccable
-3. Redo the UI with Impeccable so the pages, scan view, match moment, and report card all look finished
+1. Read the visual references
+2. Overlook the whole project
+3. Redo the UI so the pages, scan view, match moment, and report card all look finished
 
 Make it look like a real investigation desk:
 - strong type, spacing, and contrast
@@ -49,7 +49,7 @@ On the search / scan screen:
 6. Slightly zoom in on the face square with a smooth animation
 7. Pull out a small missing-person report card
 8. Show on the side that this is the person: reference photo, name, case ID, last seen, notes
-9. Use Impeccable so this scan, ping, zoom, and card all look good
+9. Make this scan, ping, zoom, and card look finished
 
 Keep using the frozen scan endpoint in `docs/API.md`. `POST /api/cases/<case_id>/scan` still returns once, at the end, with `sightings`, timestamps, and `snapshot` URLs. Do not add a new API, websocket, or backend route.
 
@@ -115,7 +115,7 @@ After the UI is done:
 
 ```powershell
 git add .
-git commit -m "Redo CCTV search UI with Impeccable"
+git commit -m "Redo CCTV search UI"
 git push -u origin ui-cctv-search
 ```
 
@@ -134,7 +134,7 @@ Open `http://127.0.0.1:5000`.
 
 ## RITHIKHA NEEDS TO DO THIS: done when
 
-- Impeccable was used to overlook the whole project and redo the UI
+- The UI was redone from the visual references, without Impeccable or a frontend-design skill
 - The UI looks like a finished product, not an AI-sloppy first pass
 - Case form works with photo upload
 - Scan screen plays the video fast and shows the search happening

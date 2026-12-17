@@ -1,340 +1,450 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-type="software">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Missing Person CCTV Search</title>
-  <script>
-    // light (cream) by default; dark only if the user switched to it before.
-    // Runs before the page paints, so there is no flash of the wrong theme.
-    document.documentElement.dataset.theme =
-      localStorage.getItem("theme") === "dark" ? "dark" : "light";
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title>Missing Person Search</title>
+  <meta name="description" content="Register a face, then scan a CCTV clip. The search checks 3 frames for every second of footage and returns each sighting with its time." />
+  <meta name="theme-color" content="#070707" />
+  <meta name="page-type" content="software" />
+  <meta name="site-kind" content="software" />
+  <meta property="og:title" content="Missing Person Search" />
+  <meta property="og:description" content="Register a face, then scan a CCTV clip. The search checks 3 frames for every second of footage and returns each sighting with its time." />
+  <meta property="og:image" content="/static/img/clip-grain.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ asset_v }}" />
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="#" data-go="home" aria-label="Home">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="9" width="20" height="13" rx="3"/><path d="M23 13l6-3v11l-6-3z"/><circle cx="13" cy="15.5" r="3.2"/></svg>
-        <span>Missing Person Search</span>
-      </a>
-      <nav class="nav" aria-label="Main">
-        <button class="nav-link active" data-go="home">Overview</button>
-        <button class="nav-link" data-go="case">New case</button>
-        <button class="nav-link" data-go="scan">Scan footage</button>
-        <button class="nav-link" data-go="results">Results</button>
+  <div class="atmosphere" aria-hidden="true">
+    <i class="grid"></i>
+    <i class="ember"></i>
+  </div>
+
+  <header class="bar">
+    <div class="bar-inner">
+      <a class="bar-name" href="#cases" data-go="cases">MPS</a>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#cases" data-go="cases" class="tab">Cases</a>
+        <a href="#new" data-go="new" class="tab">New case</a>
+        <a href="#scan" data-go="scan" class="tab">Scan</a>
+        <a href="#results" data-go="results" class="tab">Results</a>
       </nav>
-      <span class="engine-pill" id="enginePill" title="Matching engine status">
-        <i></i><span>Checking engine</span>
-      </span>
-      <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch to dark mode" title="Switch light / dark">
-        <svg class="ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
-        <svg class="ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></svg>
-      </button>
+      <p class="bar-engine" id="engine" role="status">Checking matching engine</p>
     </div>
   </header>
 
   <main id="main">
 
-    <!-- ============ OVERVIEW ============ -->
-    <section class="view active" id="view-home" aria-labelledby="homeTitle">
-      <div class="hero">
-        <div class="hero-copy">
-          <h1 id="homeTitle">Find a missing person in hours of CCTV footage.</h1>
-          <p class="lede">
-            Register the person with a few clear photos, upload the camera
-            recording, and the system marks every moment they appear, with
-            a timestamp and a snapshot you can check.
-          </p>
-          <div class="hero-actions">
-            <button class="btn btn-primary" data-go="case">Open a new case</button>
-            <button class="btn btn-quiet" data-go="scan">Scan footage for a case</button>
+    <div class="view" id="view-cases" aria-labelledby="casesTitle">
+      <span id="cases" class="hash-target"></span>
+      <section class="home-hero" data-enter aria-labelledby="casesTitle">
+        <div class="home-copy">
+          <h1 id="casesTitle">CCTV search for a missing person</h1>
+          <p class="lede">Register the face, then scan the clip. InsightFace checks 3 frames for every second of footage and returns each sighting with its time.</p>
+          <div class="home-actions">
+            <a class="btn btn-primary" href="#scan" data-go="scan">Start a scan</a>
+            <a class="btn btn-quiet" href="#new" data-go="new">Start a new case</a>
           </div>
+          <ol class="hero-rail">
+            <li><span>01</span> Register the face</li>
+            <li><span>02</span> Sample 3 frames a second</li>
+            <li><span>03</span> Match the face, then the body</li>
+            <li><span>04</span> Return each sighting</li>
+          </ol>
         </div>
-
-        <div class="cctv-stage" id="cctvStage">
-        <figure class="cctv" id="cctv" aria-label="Illustration of a CCTV frame with one person highlighted">
-          <!-- 3D security camera (pure CSS cuboid) -->
-          <div class="cam3d" aria-hidden="true">
-            <div class="cam3d-mount"><i class="m-plate"></i><i class="m-arm"></i></div>
-            <div class="cam3d-pan">
-              <div class="cam3d-body">
-                <i class="f f-front"><b class="led"></b></i>
-                <i class="f f-back"></i>
-                <i class="f f-top"></i>
-                <i class="f f-bottom"></i>
-                <i class="f f-lensface"><b class="lens"></b></i>
-                <i class="f f-end"></i>
-                <i class="f f-hood"></i>
-              </div>
+        <figure class="home-shot">
+          <div class="scan-stage" role="img" aria-label="A CCTV frame with the person marked, the reference face pinned on the frame, and the sampled times along the clip">
+            <img class="scan-full" src="{{ url_for('static', filename='img/hit-grain.jpg') }}" alt="" width="800" height="600" />
+            <i class="scan-line" aria-hidden="true"></i>
+            <i class="scan-box face-box" aria-hidden="true"></i>
+            <p class="scan-hud" aria-hidden="true"><span>InsightFace</span><span>3 frames / sec</span></p>
+            <div class="scan-ref">
+              <img src="{{ url_for('static', filename='img/ref-grain.jpg') }}" alt="" width="270" height="297" />
+              <i class="scan-corners" aria-hidden="true"></i>
             </div>
-          </div>
-
-          <svg class="cctv-scene" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-            <defs>
-              <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#3a4a5e"/>
-                <stop offset="1" stop-color="#1b2430"/>
-              </linearGradient>
-              <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#2b394a"/>
-                <stop offset="1" stop-color="#334457"/>
-              </linearGradient>
-            </defs>
-            <rect width="640" height="400" fill="url(#wall)"/>
-            <!-- corridor perspective -->
-            <polygon points="0,400 640,400 420,210 220,210" fill="url(#floor)"/>
-            <polygon points="0,0 220,120 220,210 0,400" fill="#263343"/>
-            <polygon points="640,0 420,120 420,210 640,400" fill="#223040"/>
-            <rect x="220" y="120" width="200" height="90" fill="#3d5068"/>
-            <!-- ceiling lights -->
-            <g fill="#e8eef3" opacity=".55">
-              <rect x="290" y="128" width="60" height="4" rx="2"/>
-              <rect x="270" y="92" width="100" height="5" rx="2.5" opacity=".7"/>
-              <rect x="230" y="40" width="180" height="7" rx="3.5" opacity=".5"/>
-            </g>
-            <!-- doors -->
-            <g fill="#1a2532">
-              <polygon points="60,130 120,160 120,330 60,370"/>
-              <polygon points="580,130 520,160 520,330 580,370"/>
-            </g>
-            <!-- people silhouettes -->
-            <g fill="#121a24">
-              <g transform="translate(250 196) scale(.55)"><circle cx="20" cy="12" r="12"/><path d="M2 40q18-16 36 0v62H28v50h-8v-50h-0v50h-8v-50H2z"/></g>
-              <g transform="translate(372 186) scale(.7)"><circle cx="20" cy="12" r="12"/><path d="M2 40q18-16 36 0v62H28v50h-8v-50h-0v50h-8v-50H2z"/></g>
-              <g transform="translate(160 214) scale(1.05)"><circle cx="20" cy="12" r="12"/><path d="M2 40q18-16 36 0v62H28v50h-8v-50h-0v50h-8v-50H2z"/></g>
-              <g class="target" transform="translate(452 200) scale(1.2)"><circle cx="20" cy="12" r="12"/><path d="M2 40q18-16 36 0v62H28v50h-8v-50h-0v50h-8v-50H2z"/></g>
-            </g>
-          </svg>
-
-          <div class="scanline" aria-hidden="true"></div>
-          <div class="detect" aria-hidden="true">
-            <span class="detect-tag">Face match 74%</span>
-          </div>
-
-          <figcaption class="cctv-hud">
-            <span class="hud-rec"><i></i>CAM 04 <b>Library corridor</b></span>
-            <span class="hud-time" id="hudClock">00:00:00</span>
-          </figcaption>
-
-          <div class="float-card" aria-live="polite">
-            <strong id="statCases">0</strong>
-            <span>open cases on this computer</span>
+            <div class="scan-track" aria-hidden="true">
+              <i></i><i></i><i class="hit"></i>
+            </div>
           </div>
         </figure>
-        </div>
-      </div>
+      </section>
 
-      <section class="steps" aria-labelledby="stepsTitle">
-        <h2 id="stepsTitle" class="section-title">How a search works</h2>
-        <ol class="step-list">
-          <li>
-            <span class="step-num">1</span>
-            <div>
-              <h3>Register the person</h3>
-              <p>Name, case ID, where they were last seen, and two or more clear photos of their face.</p>
+      <section class="home-how" aria-labelledby="howTitle">
+        <h2 id="howTitle">How the server searches</h2>
+        <p class="lede">The scan is one request. The server registers the case face, samples the clip, matches what it sees, and returns the sightings together at the end.</p>
+        <div class="server-flow" aria-hidden="true">
+          <span>POST scan</span>
+          <i></i>
+          <span>InsightFace</span>
+          <i></i>
+          <span>Sightings</span>
+        </div>
+        <ol class="flow">
+          <li class="flow-card">
+            <div class="backend-copy">
+              <p class="pipe-step">Step 1</p>
+              <h3>Register the case face</h3>
+              <p>The scan clears the previous references, then InsightFace registers this case from the saved photos. A photo is kept only when it shows one clear face. If none are usable, the clip is not searched.</p>
+            </div>
+            <div class="backend-art" aria-hidden="true">
+              <img src="{{ url_for('static', filename='img/ref-grain.jpg') }}" alt="" width="270" height="297" />
+              <i class="scan-corners"></i>
             </div>
           </li>
-          <li>
-            <span class="step-num">2</span>
-            <div>
-              <h3>Upload the recording</h3>
-              <p>Any CCTV clip in mp4, avi, mov, mkv or webm. The video is read three frames per second.</p>
+          <li class="flow-link flow-out" aria-hidden="true"><i></i><b></b></li>
+          <li class="flow-card is-right">
+            <div class="backend-copy">
+              <p class="pipe-step">Step 2</p>
+              <h3>Sample the clip</h3>
+              <p>The server opens the video and keeps 3 frames for every second. On a 30 frame-per-second clip, that is about every tenth frame. The page plays the clip while this same request is still open.</p>
+            </div>
+            <div class="backend-art frame-strip" aria-hidden="true">
+              <img src="{{ url_for('static', filename='img/clip-grain.jpg') }}" alt="" width="800" height="600" />
+              <img src="{{ url_for('static', filename='img/frame-early.jpg') }}" alt="" width="800" height="600" />
+              <img src="{{ url_for('static', filename='img/hit-grain.jpg') }}" alt="" width="800" height="600" />
             </div>
           </li>
-          <li>
-            <span class="step-num">3</span>
-            <div>
-              <h3>Review the sightings</h3>
-              <p>Each sighting shows when it happened, whether the face or the body matched, and how closely.</p>
+          <li class="flow-link flow-in" aria-hidden="true"><i></i><b></b></li>
+          <li class="flow-card">
+            <div class="backend-copy">
+              <p class="pipe-step">Step 3</p>
+              <h3>Match the face first</h3>
+              <p>Until a face matches the case, each sampled frame is checked for faces only. The comparison uses the face registered for this scan. Body matching waits until that first face hit.</p>
+            </div>
+            <div class="backend-art hit-face" aria-hidden="true">
+              <img src="{{ url_for('static', filename='img/hit-grain.jpg') }}" alt="" width="800" height="600" />
+              <i class="scan-box face-box"></i>
+              <figure class="art-ref">
+                <img src="{{ url_for('static', filename='img/ref-grain.jpg') }}" alt="" width="270" height="297" />
+              </figure>
+            </div>
+          </li>
+          <li class="flow-link flow-out" aria-hidden="true"><i></i><b></b></li>
+          <li class="flow-card is-right">
+            <div class="backend-copy">
+              <p class="pipe-step">Step 4</p>
+              <h3>Learn the body after that</h3>
+              <p>The first face hit sends that same frame through the body pass. Clothing is learned from the body crop tied to that face. Later frames can then match the body as well as the face.</p>
+            </div>
+            <div class="backend-art hit-body" aria-hidden="true">
+              <img src="{{ url_for('static', filename='img/frame-pass.jpg') }}" alt="" width="800" height="600" />
+              <i class="scan-box body-box"></i>
+            </div>
+          </li>
+          <li class="flow-link flow-in" aria-hidden="true"><i></i><b></b></li>
+          <li class="flow-card">
+            <div class="backend-copy">
+              <p class="pipe-step">Step 5</p>
+              <h3>Group the hits</h3>
+              <p>Hits no more than 2 seconds apart become one sighting. The sighting is a face match if any hit in the group is a face. The strongest hit keeps the similarity. One isolated body frame is dropped.</p>
+            </div>
+            <div class="backend-art group-art" aria-hidden="true">
+              <div class="group-track">
+                <i class="face"></i><i class="face"></i><i class="body"></i>
+                <b></b>
+                <i class="lone"></i>
+              </div>
+              <ul class="pipe-facts">
+                <li>Face group</li>
+                <li>Body group</li>
+                <li>Single body frame dropped</li>
+              </ul>
+            </div>
+          </li>
+          <li class="flow-link flow-out" aria-hidden="true"><i></i><b></b></li>
+          <li class="flow-card is-right">
+            <div class="backend-copy">
+              <p class="pipe-step">Step 6</p>
+              <h3>Return the sighting</h3>
+              <p>The response arrives once. Each sighting keeps the start and end time, the snapshot, the similarity, and whether the face or the body matched. The clip summary also keeps the sampled frame count.</p>
+            </div>
+            <div class="backend-art hit-face return-art" aria-hidden="true">
+              <img src="{{ url_for('static', filename='img/frame-pass.jpg') }}" alt="" width="800" height="600" />
+              <i class="scan-box face-box"></i>
+              <ul class="pipe-facts sight-facts">
+                <li>Start and end</li>
+                <li>Snapshot</li>
+                <li>Similarity</li>
+                <li>Face or body</li>
+              </ul>
+            </div>
+          </li>
+          <li class="flow-link flow-in" aria-hidden="true"><i></i><b></b></li>
+          <li class="flow-card">
+            <div class="backend-copy">
+              <p class="pipe-step">Step 7</p>
+              <h3>Replay each sighting</h3>
+              <p>The page waits for that one response, then walks the sightings in time order. Each match pings, shows the snapshot, and opens the report. A face match is stronger evidence than a body match.</p>
+            </div>
+            <div class="backend-art hit-face" aria-hidden="true">
+              <img src="{{ url_for('static', filename='img/hit-grain.jpg') }}" alt="" width="800" height="600" />
+              <i class="scan-box face-box"></i>
+              <ul class="pipe-facts sight-facts">
+                <li>Ping</li>
+                <li>Frame</li>
+                <li>Report</li>
+              </ul>
             </div>
           </li>
         </ol>
+        <a class="btn btn-primary" href="#scan" data-go="scan">Start a scan</a>
       </section>
 
-      <section class="cases-section" aria-labelledby="casesTitle">
-        <div class="section-head">
-          <h2 id="casesTitle" class="section-title">Cases</h2>
-          <button class="btn btn-quiet btn-sm" data-go="case">Add a case</button>
+      <section class="home-cases" id="caseBoard" aria-labelledby="openCasesTitle">
+        <div class="cases-open">
+          <p class="eyebrow">Cases</p>
+          <h2 id="openCasesTitle">Cases ready to scan</h2>
+          <p class="lede">Open a case, then scan the clip.</p>
         </div>
-        <div class="case-grid" id="caseGrid">
-          <p class="empty">Loading cases…</p>
+        <div id="caseList" class="case-list" aria-live="polite">
+          <p class="note">Loading cases</p>
         </div>
       </section>
-    </section>
+    </div>
 
-    <!-- ============ NEW CASE ============ -->
-    <section class="view" id="view-case" aria-labelledby="caseTitle">
-      <div class="page-head">
-        <h1 id="caseTitle">Open a new case</h1>
-        <p>Photos are saved only on this computer. Use clear, front-facing pictures where possible.</p>
+    <section class="view" id="view-new" aria-labelledby="newTitle">
+      <span id="new" class="hash-target"></span>
+      <div class="hero hero-tight" data-enter>
+        <p class="eyebrow">Register a face</p>
+        <h1 id="newTitle">New case</h1>
+        <p class="lede">Use clear photos where one face looks at the camera.</p>
       </div>
 
-      <form id="caseForm" class="form-layout" novalidate>
-        <div class="form-fields">
+      <form id="caseForm" class="case-form" novalidate>
+        <fieldset class="card fields">
+          <legend class="sr-only">Person details</legend>
+          <p class="step"><span>Step 1</span> Person details</p>
           <label class="field">
             <span>Full name</span>
-            <input name="name" autocomplete="off" required placeholder="e.g. Priya Raman" />
+            <input name="name" autocomplete="off" required />
           </label>
+          <div class="field-row">
+            <label class="field">
+              <span>Case ID</span>
+              <input name="case_id" autocomplete="off" required placeholder="MP-001" />
+              <small>Letters, numbers, dash or underscore</small>
+            </label>
+            <label class="field">
+              <span>Last seen <em>optional</em></span>
+              <input name="last_seen" autocomplete="off" placeholder="Library gate, 16 Dec, 17:10" />
+            </label>
+          </div>
           <label class="field">
-            <span>Case ID</span>
-            <input name="case_id" autocomplete="off" required placeholder="e.g. MP-001" pattern="[A-Za-z0-9_\-]+" />
-            <small>Letters, numbers, dash or underscore.</small>
+            <span>Description <em>optional</em></span>
+            <textarea name="notes" rows="3" placeholder="Clothing, height, bag"></textarea>
           </label>
-          <label class="field">
-            <span>Last seen <em>(optional)</em></span>
-            <input name="last_seen" autocomplete="off" placeholder="Library gate, 16 Dec, around 5 pm" />
-          </label>
-          <label class="field">
-            <span>Description <em>(optional)</em></span>
-            <textarea name="notes" rows="3" placeholder="Clothing, height, bag, anything that helps"></textarea>
-          </label>
-        </div>
+        </fieldset>
 
-        <div class="form-photos">
-          <span class="field-label">Reference photos</span>
+        <i class="join" aria-hidden="true"></i>
+
+        <div class="card photos">
+          <p class="step" id="photosLabel"><span>Step 2</span> Reference photos</p>
           <label class="drop" id="photoDrop">
-            <input type="file" name="photos" id="photoInput" accept="image/*" multiple />
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a1 1 0 001 1h14a1 1 0 001-1v-2M12 4v11M7 9l5-5 5 5"/></svg>
-            <strong>Drop photos here or click to choose</strong>
-            <span>jpg, png or webp. More angles give better results.</span>
+            <input type="file" id="photoInput" accept="image/*" multiple aria-labelledby="photosLabel" />
+            <strong>Add photos</strong>
+            <span>Drop jpg, png or webp files here, or choose them</span>
           </label>
-          <div class="thumbs" id="photoThumbs"></div>
+          <ul class="thumbs" id="photoThumbs"></ul>
         </div>
 
         <div class="form-foot">
-          <p class="form-msg" id="caseMsg" role="status"></p>
+          <p class="msg" id="caseMsg" role="status"></p>
           <button class="btn btn-primary" type="submit" id="caseSubmit">Save case</button>
         </div>
       </form>
     </section>
 
-    <!-- ============ SCAN ============ -->
-    <section class="view" id="view-scan" aria-labelledby="scanTitle">
-      <div class="page-head">
-        <h1 id="scanTitle">Scan CCTV footage</h1>
-        <p>Choose the case, then upload the recording you want to search.</p>
+    <section class="view view-scan" id="view-scan" aria-labelledby="scanTitle">
+      <span id="scan" class="hash-target"></span>
+      <h1 id="scanTitle" class="sr-only">Scan CCTV footage</h1>
+
+      <div class="scan-desk">
+        <aside class="person" id="person" aria-label="Missing person">
+          <figure class="person-photo">
+            <img id="personPhoto" alt="" hidden />
+            <canvas class="photo-scatter" id="photoScatter" hidden></canvas>
+          </figure>
+          <div class="person-copy">
+            <div class="field case-pick">
+              <span id="casePickLabel">Case</span>
+              <select id="caseSelect" class="case-native" aria-hidden="true" tabindex="-1"></select>
+              <button class="case-pick-btn" id="casePickBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="caseMenu" aria-labelledby="casePickLabel casePickValue">
+                <span id="casePickValue">Choose a case</span>
+              </button>
+              <ul class="case-menu" id="caseMenu" role="listbox" hidden></ul>
+            </div>
+            <p class="person-id" id="personId"></p>
+            <h2 class="person-name" id="personName">No case selected</h2>
+            <p class="person-seen" id="personSeen"></p>
+            <ul class="person-refs" id="personRefs" aria-label="Other reference photos"></ul>
+            <div class="person-slot">
+              <p class="person-facts" id="personFacts"></p>
+              <div class="confirm" id="confirm" hidden>
+                <p class="confirm-title">This is the person</p>
+                <p class="confirm-when" id="confirmWhen"></p>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="stage" id="stage">
+          <div class="screen" id="screen">
+            <div class="zoom" id="zoom">
+              <video id="video" muted playsinline preload="metadata"></video>
+              <img id="evidence" alt="" hidden />
+              <div class="hit" id="hit" hidden></div>
+            </div>
+            <canvas class="scatter" id="scanScatter" hidden></canvas>
+            <i class="scanline" id="scanline" hidden></i>
+            <label class="screen-drop" id="videoDrop">
+              <span>Drop a CCTV clip here</span>
+            </label>
+            <p class="screen-note" id="noPreview" hidden>This browser can't play this clip's format, so it can't be shown while scanning. The scan still runs on the server, and matches appear here as snapshots.</p>
+            <p class="screen-rate" id="screenRate" hidden></p>
+          </div>
+        </div>
+
+        <div class="scan-side">
+          <div class="scan-actions">
+            <p class="clip-label">Footage</p>
+            <h2 class="clip-name" id="clipName">Choose CCTV footage</h2>
+            <p class="clip-meta" id="clipMeta">mp4, avi, mov, mkv or webm</p>
+            <div class="work-actions">
+              <label class="btn btn-quiet file-btn">
+                <input type="file" id="videoInput" accept="video/*,.avi,.mkv" />
+                <span id="fileBtnText">Choose footage</span>
+              </label>
+              <button class="btn btn-hot" id="scanBtn" type="button" disabled>Start scan</button>
+            </div>
+          </div>
+
+          <div class="evidence-col" id="pair" aria-label="Face comparison" hidden aria-hidden="true">
+            <figure class="ev">
+              <canvas id="faceCrop" width="240" height="240"></canvas>
+              <figcaption>Face in footage</figcaption>
+            </figure>
+            <figure class="ev">
+              <img id="refCrop" alt="" hidden />
+              <figcaption>Reference photo</figcaption>
+            </figure>
+          </div>
+
+          <article class="report" id="report" hidden aria-hidden="true" aria-live="polite">
+            <div class="report-match">
+              <p id="reportCount"></p>
+              <strong id="rSim"></strong>
+            </div>
+            <div class="report-copy">
+              <h3 id="reportTitle"></h3>
+              <p class="report-note" id="rNote"></p>
+              <dl class="report-grid">
+                <div><dt>Name</dt><dd id="rName"></dd></div>
+                <div><dt>Last seen</dt><dd id="rLast"></dd></div>
+                <div><dt>Seen in clip</dt><dd id="rSeen"></dd></div>
+                <div><dt>Matched by</dt><dd id="rBy"></dd></div>
+                <div><dt>Case</dt><dd id="rCase"></dd></div>
+              </dl>
+            </div>
+            <div class="report-foot">
+              <button class="btn btn-quiet is-pending" type="button" id="replayBtn" disabled aria-hidden="true">Replay sightings</button>
+              <a class="btn btn-hot is-pending" href="#results" data-go="results" id="toResults" aria-hidden="true">Open results</a>
+            </div>
+          </article>
+        </div>
       </div>
 
-      <form id="scanForm" class="scan-layout" novalidate>
-        <div class="scan-left">
-          <label class="field">
-            <span>Case</span>
-            <select name="case_id" id="caseSelect" required></select>
-          </label>
-          <div class="case-preview" id="casePreview" hidden></div>
+      <div class="playbar" id="playbar" hidden>
+        <button class="btn btn-quiet" type="button" id="playBtn">Play clip</button>
+        <span id="playTime">0:00</span>
+      </div>
+
+      <div class="strip" id="strip" aria-hidden="true"></div>
+
+      <div class="track-wrap">
+        <div class="track" id="track" role="slider" tabindex="0" aria-label="Clip timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="track-hits" id="trackHits"></div>
+          <div class="playhead" id="playhead"></div>
         </div>
+        <div class="ticks" id="ticks"></div>
+      </div>
 
-        <div class="scan-right">
-          <span class="field-label">CCTV recording</span>
-          <label class="drop drop-video" id="videoDrop">
-            <input type="file" name="video" id="videoInput" accept="video/*" />
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>
-            <strong id="videoName">Drop a video here or click to choose</strong>
-            <span id="videoMeta">mp4, avi, mov, mkv or webm, up to 512 MB.</span>
-          </label>
-          <video id="videoPreview" class="video-preview" muted playsinline controls hidden></video>
-
-          <div class="progress" id="scanProgress" hidden>
-            <div class="progress-bar"><i id="progressFill"></i></div>
-            <p id="progressText">Uploading…</p>
-          </div>
-
-          <div class="form-foot">
-            <p class="form-msg" id="scanMsg" role="status"></p>
-            <button class="btn btn-primary" type="submit" id="scanSubmit">Start scan</button>
-          </div>
-        </div>
-      </form>
+      <div class="status" id="status" role="status" aria-live="polite">
+        <p id="statusText">Choose a case and a clip, then start the scan.</p>
+        <div class="upload" id="upload" hidden><i id="uploadFill"></i></div>
+      </div>
     </section>
 
-    <!-- ============ RESULTS ============ -->
     <section class="view" id="view-results" aria-labelledby="resultsTitle">
-      <div class="page-head">
-        <h1 id="resultsTitle">Scan results</h1>
-        <p id="resultsSub">Run a scan to see where the person appears in the footage.</p>
+      <span id="results" class="hash-target"></span>
+      <div class="hero hero-tight" data-enter>
+        <p class="eyebrow">Scan record</p>
+        <h1 id="resultsTitle">Results</h1>
       </div>
-
-      <div id="resultsEmpty" class="empty-block">
-        <p>No scan yet in this session.</p>
-        <button class="btn btn-primary" data-go="scan">Scan footage</button>
+      <div id="resultsEmpty" class="empty">
+        <p>No scan has finished in this session yet.</p>
+        <a class="btn btn-primary" href="#scan" data-go="scan">Scan footage</a>
       </div>
 
       <div id="resultsBody" hidden>
-        <div class="verdict" id="verdict">
-          <div class="verdict-person">
-            <img id="verdictPhoto" alt="" />
-            <div>
-              <p class="verdict-case" id="verdictCase"></p>
-              <h2 id="verdictName"></h2>
-            </div>
-          </div>
-          <div class="verdict-state">
-            <span class="stamp" id="verdictStamp"></span>
-            <p id="verdictMsg"></p>
+        <div class="verdict">
+          <img id="vPhoto" alt="" hidden />
+          <div>
+            <p class="verdict-id" id="vId"></p>
+            <h2 id="vName"></h2>
+            <p class="verdict-line" id="vLine"></p>
           </div>
         </div>
 
-        <dl class="facts" id="videoFacts"></dl>
+        <dl class="video-facts" id="vFacts"></dl>
 
-        <section class="timeline-wrap" aria-labelledby="tlTitle">
-          <div class="section-head">
-            <h2 id="tlTitle" class="section-title">Where they appear in the video</h2>
-            <span class="legend"><i class="lg-face"></i>Face match <i class="lg-body"></i>Body match</span>
+        <section class="results-block" aria-labelledby="tlTitle">
+          <div class="block-head">
+            <h2 id="tlTitle">Where the person appears</h2>
+            <p class="legend"><i class="lg lg-face"></i>Face match <i class="lg lg-body"></i>Body match</p>
           </div>
-          <div class="timeline" id="timeline">
-            <div class="tl-track"></div>
-            <div class="tl-ticks" id="tlTicks"></div>
-          </div>
+          <div class="track track-results" id="rTrack"><div class="track-hits" id="rTrackHits"></div></div>
+          <div class="ticks" id="rTicks"></div>
         </section>
 
-        <section aria-labelledby="sightTitle">
-          <h2 id="sightTitle" class="section-title">Sightings</h2>
-          <div class="sightings" id="sightings"></div>
+        <section class="results-block" aria-labelledby="sTitle">
+          <h2 id="sTitle">Sightings</h2>
+          <ol class="sightings" id="sightings"></ol>
         </section>
 
         <details class="raw">
-          <summary>Show the raw response from the server</summary>
+          <summary>Server response (JSON)</summary>
           <pre id="rawJson"></pre>
         </details>
       </div>
     </section>
   </main>
 
-  <footer class="footer">
-    <div class="footer-inner">
-      <div class="footer-brand">
-        <p class="footer-name">Missing Person Search</p>
-        <p>A local tool that searches CCTV recordings for a registered person. Nothing leaves this computer.</p>
-      </div>
-      <div class="footer-col">
-        <h3>Use it</h3>
-        <button data-go="case">Open a new case</button>
-        <button data-go="scan">Scan footage</button>
-        <button data-go="results">Latest results</button>
-      </div>
-      <div class="footer-col">
-        <h3>How matching works</h3>
-        <p>Face similarity is checked first. When the face is not visible, body and clothing are compared instead.</p>
-      </div>
-      <div class="footer-col">
-        <h3>Project</h3>
-        <p>Built with Python, Flask and OpenCV.<br />Source on GitHub: PandaHek/face-recognition</p>
-      </div>
-    </div>
-    <div class="footer-bar">
-      <span>Runs offline at 127.0.0.1:5000</span>
-      <span id="footerEngine">Engine: checking</span>
-    </div>
+  <footer class="foot">
+    <p>Runs offline on this computer. Lab prototype for CCTV search, not a police production system.</p>
+    <p>Face matches are stronger evidence than body matches.</p>
   </footer>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <canvas class="face-flight" id="faceFlight" hidden></canvas>
+
+  <div class="ready" id="readyCard" hidden>
+    <div class="ready-card" role="dialog" aria-labelledby="readyTitle" aria-modal="true">
+      <p class="eyebrow">Face scanned</p>
+      <figure class="ready-photo">
+        <img id="readyPhoto" alt="" />
+        <canvas id="readyScatter"></canvas>
+      </figure>
+      <svg class="ready-mark" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" />
+        <path d="M15 25.5 21 31.5 34 17.5" />
+      </svg>
+      <h2 id="readyTitle">Face registered</h2>
+      <p id="readyCopy">The reference photos are saved. This case is ready to search.</p>
+      <button class="btn btn-primary" type="button" id="readyContinue">Search this case</button>
+    </div>
+  </div>
 
   <script src="{{ url_for('static', filename='js/app.js') }}?v={{ asset_v }}"></script>
 </body>
